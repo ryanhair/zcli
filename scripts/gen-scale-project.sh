@@ -4,13 +4,9 @@ set -euo pipefail
 # Generate a synthetic zcli app with N top-level commands, for the comptime
 # scaling gate (#730).
 #
-# A zcli app's whole command registry is one comptime fold in the generated
-# zcli_generated.zig, sharing one `@setEvalBranchQuota` budget. Before #730 that
-# budget ran out at 28 top-level commands — below git, docker, kubectl, and gh —
-# and the app author had no escape hatch, because the file that needed the
-# quota is framework-generated. The ceiling was invisible until someone hit it,
-# so CI now compiles a project past it on every change to the framework
-# (.github/workflows/ci.yml → registry-scale).
+# An app's command table is built at compile time under one evaluation budget,
+# which used to run out at 28 commands. CI compiles a project well past that
+# (.github/workflows/ci.yml, registry-scale).
 #
 # Usage: scripts/gen-scale-project.sh <command-count> <output-dir>
 #
@@ -39,41 +35,11 @@ rel_root="$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.ar
 
 cat > "$out/build.zig" <<'EOF'
 const std = @import("std");
+const zcli = @import("zcli");
 
-pub fn build(b: *std.Build) !void {
-    const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
-
-    const zcli_dep = b.dependency("zcli", .{ .target = target, .optimize = optimize });
-
-    const exe = b.addExecutable(.{
-        .name = "scale",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    exe.root_module.addImport("zcli", zcli_dep.module("zcli"));
-
-    const zcli = @import("zcli");
-
-    const cmd_registry = try zcli.generate(b, exe, zcli_dep, .{
-        .commands_dir = "src/commands",
-        // The default builtin set an app scaffolded by `zcli init` gets, so the
-        // gate measures the composition a real app compiles.
-        .plugins = &.{
-            zcli.builtin(.help, .{}),
-            zcli.builtin(.version, .{}),
-            zcli.builtin(.not_found, .{}),
-            zcli.builtin(.completions, .{}),
-        },
-        .app_name = "scale",
-        .app_description = "Synthetic registry scaling probe (#730)",
-    });
-    exe.root_module.addImport("command_registry", cmd_registry);
-
-    b.installArtifact(exe);
+pub fn build(b: *std.Build) void {
+    // The plugins `zcli init` gives an app, so this compiles what a real one does.
+    _ = zcli.app(b, .{ .name = "scale", .plugins = &.{.completions} });
 }
 EOF
 
@@ -97,25 +63,6 @@ cat > "$out/build.zig.zon" <<EOF
 }
 EOF
 
-cat > "$out/src/main.zig" <<'EOF'
-const std = @import("std");
-const zcli = @import("zcli");
-const registry = @import("command_registry");
-
-pub const std_options: std.Options = .{ .log_level = .warn };
-pub const panic = zcli.ui.panic;
-pub const debug = zcli.ui.debug;
-
-pub fn main(init: std.process.Init) !void {
-    const args = try init.minimal.args.toSlice(init.arena.allocator());
-    var app = registry.init();
-    app.run(init.gpa, init.io, init.environ_map, args) catch |err| switch (err) {
-        error.CommandNotFound => std.process.exit(1),
-        else => return err,
-    };
-}
-EOF
-
 # Each command carries the shapes the comptime passes actually walk: positional
 # args, several options (one enum, so completions have choices to enumerate),
 # `meta` with a description and examples, and an alias — a bare `execute` would
@@ -123,7 +70,7 @@ EOF
 for i in $(seq 1 "$count"); do
   cat > "$out/src/commands/cmd$i.zig" <<EOF
 const std = @import("std");
-const Context = @import("command_registry").Context;
+const zcli = @import("zcli");
 
 pub const meta = .{
     .description = "Synthetic command number $i",
@@ -142,8 +89,8 @@ pub const Options = struct {
     mode: enum { fast, slow } = .fast,
 };
 
-pub fn execute(args: Args, options: Options, context: *Context) !void {
-    try context.stdout().print("cmd$i {s} {d} {s} {s} {}\n", .{
+pub fn execute(args: Args, options: Options, ctx: *zcli.Context) !void {
+    try ctx.stdout().print("cmd$i {s} {d} {s} {s} {}\n", .{
         args.target orelse "-",
         options.count,
         options.label,

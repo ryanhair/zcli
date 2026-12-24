@@ -166,7 +166,7 @@ function Test-Signature {
     #
     # Kept in step with install.sh's verify_signature and with
     # verifyTrustedComment in
-    # packages/core/src/plugins/zcli_github_upgrade/minisign.zig.
+    # plugins/upgrade/minisign.zig.
     $sigLines = @(Get-Content -Path $sigPath)
     if ($sigLines.Count -lt 3) {
         Write-ErrorMsg "Signature carries no trusted comment to bind $ExpectedTag."
@@ -220,7 +220,7 @@ function Test-Signature {
 # The list is newest-first and hides drafts from anonymous callers, so the first
 # `zcli-v*` entry is the newest CLI release a user can actually install. Same
 # rule as selectVersion in
-# packages/core/src/plugins/zcli_github_upgrade/plugin.zig.
+# plugins/upgrade/pipeline.zig.
 function Get-LatestVersion {
     $headers = @{ 'User-Agent' = 'zcli-installer' }
     try {

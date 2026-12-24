@@ -63,7 +63,6 @@ archive_version() {
 
 root_version=$(zon_version "$ROOT/build.zig.zon")
 cli_manifest_version=$(zon_version "$ROOT/projects/zcli/build.zig.zon")
-core_version=$(zon_version "$ROOT/packages/core/build.zig.zon")
 readme_version=$(archive_version "$ROOT/README.md")
 roadmap_archive_version=$(archive_version "$ROOT/ROADMAP.md")
 
@@ -91,7 +90,6 @@ compare() {
 }
 
 compare "projects/zcli/build.zig.zon" "$cli_manifest_version"
-compare "packages/core/build.zig.zon" "$core_version"
 compare "README.md archive tag" "$readme_version"
 compare "ROADMAP.md current release" "$roadmap_current_version"
 compare "ROADMAP.md archive tag" "$roadmap_archive_version"
@@ -117,7 +115,7 @@ if [ -n "$CLI" ]; then
     cli_output=$("$CLI" --version 2>&1) \
         || die "built CLI failed to run: $CLI --version"
     cli_output=$(printf '%s' "$cli_output" | tr -d '\r')
-    cli_version=$(printf '%s\n' "$cli_output" | sed -nE 's/^zcli v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p')
+    cli_version=$(printf '%s\n' "$cli_output" | sed -nE 's/^zcli ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p')
     [ -n "$cli_version" ] \
         || die "built CLI --version output has unexpected shape: '$cli_output'"
     compare "built CLI --version" "$cli_version"

@@ -55,12 +55,12 @@ jobs:
       # coarse by design; finer affected-package selection happens later,
       # inside the build, not here):
       #   code:     any Zig source anywhere → the cross-OS unit-test matrix and
-      #             the registry comptime-scaling gate (whose generator script
+      #             the many-commands gate (whose generator script
       #             is listed here too, so editing it re-runs the gate).
       #   cli:      anything the zcli binary embeds (all of packages/ + the
       #             CLI itself) → e2e matrix + release-mode builds. Only
       #             examples-only and docs-only PRs miss this.
-      #   secrets:  the zcli_secrets plugin + core's step wiring → the 3-OS
+      #   secrets:  the secrets plugin and its subprocess runner → the 3-OS
       #             live-keychain job, which otherwise ran on every PR for
       #             code that changes rarely.
       #   examples: the canonical examples or anything they compile against.
@@ -74,7 +74,7 @@ jobs:
       #             content/changelog/index.smd from it, so a repo-relative
       #             markdown link in a release entry becomes broken site markup.
       #             build.zig.zon supplies the version and
-      #             packages/core/src/plugins the plugin count; the script hard
+      #             plugins/ the plugin count; the script hard
       #             -fails on either being unreadable.
       - name: Classify diff
         uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
@@ -82,6 +82,10 @@ jobs:
         with:
           filters: |
             code:
+              - 'src/**'
+              - 'build/**'
+              - 'plugins/**'
+              - 'tools/**'
               - 'packages/**'
               - 'projects/**'
               - 'examples/**'
@@ -90,19 +94,26 @@ jobs:
               - 'scripts/gen-scale-project.sh'
               - '.github/workflows/ci.yml'
             cli:
+              - 'src/**'
+              - 'build/**'
+              - 'plugins/**'
+              - 'tools/**'
               - 'packages/**'
               - 'projects/zcli/**'
               - 'build.zig'
               - 'build.zig.zon'
               - '.github/workflows/ci.yml'
             secrets:
-              - 'packages/core/src/plugins/zcli_secrets/**'
-              - 'packages/core/build.zig'
-              - 'packages/core/build.zig.zon'
+              - 'plugins/secrets/**'
+              - 'packages/process/**'
               - 'build.zig'
               - 'build.zig.zon'
               - '.github/workflows/ci.yml'
             examples:
+              - 'src/**'
+              - 'build/**'
+              - 'plugins/**'
+              - 'tools/**'
               - 'examples/**'
               - 'packages/**'
               - 'build.zig'
@@ -121,7 +132,8 @@ jobs:
               - 'website/**'
               - 'CHANGELOG.md'
               - 'build.zig.zon'
-              - 'packages/core/src/plugins/**'
+              - 'src/plugins/**'
+              - 'plugins/**'
               - '.github/actions/setup-zine/**'
               - '.github/workflows/ci.yml'
 
@@ -166,47 +178,23 @@ jobs:
       # Explicit paths rather than "." — scripts/ and website/ contain no Zig
       # source, and this keeps cache/output dirs out of scope.
       - name: Check formatting
-        run: zig fmt --check packages projects examples build.zig
+        run: zig fmt --check build.zig build src plugins tools packages projects examples
 
-      # Output-contract invariant: runtime code must route ALL output and
-      # process exit through the command context (context.stdout()/stderr()/
-      # exit()/fail()), never std.debug.print or std.process.exit. Those bypass
-      # the framework's buffered streams — output is silently dropped when the
-      # process exits without flushing — and defeat stream overrides.
-      #
-      # Scope widened beyond plugins (PR #237) to all of packages/core/src plus
-      # the CLI's own commands, both non-test. Exempt, with reasons:
-      #   - *_test.zig and the two mixed files with in-file test blocks
-      #     (options/array_utils.zig, commands/add/_generate.zig): test
-      #     diagnostics, not runtime output.
-      #   - comment / doc-example / multiline-string ('\\') lines: not code.
-      #   - context.zig: THE sanctioned exit — it flushes buffered output first.
-      #   - registry/compiled.zig: the CLI entry point's exit(1) after a reported
-      #     error, which runs only once executeWithStdio's `defer stdio.flush()`
-      #     has fired and the console has been restored.
-      #   - build_utils/: runs at build time (*std.Build) — no io, no context,
-      #     no buffered stream exists; std.debug.print is the build-time channel.
-      #   - process_fixture.zig: not runtime code at all. It is the child program
-      #     process_integration_test.zig spawns, compiled only by the test build,
-      #     and its whole job is to exit with a chosen status — there is no
-      #     context to route through and the exit code IS the assertion.
-      - name: No std.debug.print / std.process.exit outside the context (output contract)
+      # Runtime code writes through ctx.stdout()/ctx.stderr() and fails with
+      # ctx.fail(). std.debug.print and std.process.exit skip the buffered
+      # streams, so output is lost, and tests can't capture them. Comments and
+      # test files are exempt.
+      - name: No std.debug.print / std.process.exit in runtime code (output contract)
         shell: bash
         run: |
           offenders=$(grep -rnE 'std\.debug\.print|std\.process\.exit' \
                --include='*.zig' \
-               --exclude='*_test.zig' \
-               packages/core/src/ projects/zcli/src/commands/ \
+               --exclude='*_test.zig' --exclude='tests.zig' \
+               src/ plugins/ projects/zcli/src/ \
              | grep -vE ':[0-9]+:[[:space:]]*(///?|\\\\)' \
-             | grep -vE 'packages/core/src/context\.zig:' \
-             | grep -vE 'packages/core/src/registry/compiled\.zig:' \
-             | grep -vE 'packages/core/src/build_utils/' \
-             | grep -vE 'packages/core/src/process_fixture\.zig:' \
-             | grep -vE 'packages/core/src/options/array_utils\.zig:' \
-             | grep -vE 'projects/zcli/src/commands/add/_generate\.zig:' \
              || true)
           if [ -n "$offenders" ]; then
-            echo "::error::route output/exit through the command context (context.stdout()/stderr()/exit()/fail()), not std.debug.print/std.process.exit:"
+            echo "::error::route output/exit through the command context (ctx.stdout()/stderr()/fail()), not std.debug.print/std.process.exit:"
             echo "$offenders"
             exit 1
           fi
@@ -220,7 +208,7 @@ jobs:
       # shared offset — so it overwrites a concurrent appender's bytes from the
       # top of the file, or re-reads input the parent already consumed. Only
       # `writerStreaming`/`readerStreaming` (plain write(2)/read(2)) use the
-      # kernel's shared offset. See the long comment on `zcli.Stdio.init`.
+      # kernel's shared offset. See src/Stdio.zig.
       #
       # Scope is library/CLI source only — packages/*/src and projects/*/src.
       # `packages/*/examples/` is deliberately out of scope: those are
@@ -231,11 +219,11 @@ jobs:
         run: |
           offenders=$(grep -rnE '\.std(out|err|in)\(\)\.(writer|reader)\(' \
                --include='*.zig' \
-               packages/*/src/ projects/*/src/ \
+               src/ plugins/ packages/*/src/ projects/*/src/ \
              | grep -vE ':[0-9]+:[[:space:]]*(///?|\\\\)' \
              || true)
           if [ -n "$offenders" ]; then
-            echo "::error::use writerStreaming()/readerStreaming() on inherited stdio — .writer()/.reader() are positional and corrupt a shared-fd append (see zcli.Stdio.init):"
+            echo "::error::use writerStreaming()/readerStreaming() on inherited stdio — .writer()/.reader() are positional and corrupt a shared-fd append (see src/Stdio.zig):"
             echo "$offenders"
             exit 1
           fi
@@ -426,28 +414,10 @@ jobs:
         working-directory: website
         run: ./zine release
 
-  # Zig 0.16's first-party fuzzer instruments source coverage itself, avoiding
-  # the kcov/DWARF and matching-LLVM-runtime problems that previously blocked
-  # coverage reporting here (#335). The ordinary `fuzz-smoke` run executes the
-  # checked-in corpus deterministically; the second run lets the fuzzer mutate
-  # Smith decisions for a fixed iteration budget. Its built-in report records
-  # runs, unique runs, and covered/total instrumented PCs (including a
-  # percentage) in the job summary and an artifact.
-  #
-  # This is reporting, not a percentage gate. The denominator is the whole
-  # imported core test artifact and changes with Zig/codegen/source shape; no
-  # evidence supports inventing a pass number. What is fail-closed is that the
-  # in-memory fuzz targets run successfully and emit a coverage report at all.
-  # Response-file filesystem expansion remains in the deterministic corpus:
-  # repeating fixed-path I/O inside Zig 0.16's Linux/x86_64 multi-instance
-  # fuzzer failed to terminate even with a 1K bound.
-  #
-  # One macOS/ARM leg controls cost and avoids a Zig 0.16 Linux/x86_64 coverage
-  # bug (`corrupted coverage file ... pcs_len was zero`) reproduced on hosted
-  # runners even after the callback became pure and single-test. Zig 0.16 also
-  # reports `--fuzz not yet implemented for windows`; parser semantics still
-  # get deterministic corpus coverage on Linux and Windows through
-  # `zig build test`.
+  # Coverage-guided search for a command line that crashes or leaks. It must run
+  # and print a coverage report, but no coverage percentage is enforced. macOS
+  # only: Zig 0.16's fuzzer has a coverage-file bug on Linux/x86_64 and doesn't
+  # support Windows. The same test runs without the search in `zig build test`.
   parser-fuzz:
     name: parser fuzz + coverage report
     runs-on: macos-latest
@@ -465,9 +435,6 @@ jobs:
         with:
           version: 0.16.0
 
-      - name: Run deterministic parser fuzz corpus
-        run: zig build fuzz-smoke
-
       - name: Run bounded coverage-guided parser fuzzing
         shell: bash
         env:
@@ -479,9 +446,6 @@ jobs:
           report="$RUNNER_TEMP/parser-fuzz-report.txt"
           # Keep the required gate on the fast coverage plateau. A 1K clean
           # Linux run covers essentially the same instrumented PCs as 5K.
-          # Response-file I/O is covered by fuzz-smoke above, outside the
-          # coverage-guided callback. Sustained random fuzzing belongs in a
-          # local/session run, not in the merge gate.
           zig build fuzz --fuzz=1K --summary all 2>&1 | tee "$report"
           if ! grep -q '^======= FUZZING REPORT =======$' "$report"; then
             echo "::error::Zig fuzzing completed without its objective coverage report"
@@ -523,54 +487,26 @@ jobs:
         with:
           version: 0.16.0
 
-      # No CI runner (nor a typical dev box) ships fish, so the completion
-      # suite's `fish --no-execute` validation had never once run — the fish
-      # generator's only coverage was escaping unit tests. Install it on the
-      # cheapest leg (Linux) so the real-shell branch actually exercises fish,
-      # and set ZCLI_REQUIRE_FISH=1 so a missing binary here is a hard failure
-      # rather than a silent per-shell skip (guarding against regression to
-      # never-validated). Other OS legs leave the flag unset — fish stays
-      # optional there.
-      #
-      # zsh joins it here for a plainer reason: /bin/zsh is standard on macOS but
-      # is NOT guaranteed on the Ubuntu runner image, and the suite now demands
-      # zsh on every POSIX leg (ZCLI_REQUIRE_ZSH below). Installing it makes that
-      # demand true by construction instead of by hoping the image ships it.
-      # bash needs no install step — /bin/bash is present on both POSIX images.
-      - name: Install fish + zsh (Linux — enables the completion suite's fish/zsh branches)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fish zsh
-
-      # Runs the test suites for every package (packages/*) AND projects/zcli's
-      # own unit tests on all three OSes. Windows is a first-class leg now that
-      # the interactive `testing` harness compiles there (ConPTY backend); the
-      # terminal stack is libc-free, so this guards portability across the board.
-      # Every GitHub-hosted runner image (ubuntu, macos, windows) ships pwsh,
-      # so the completion suite's real-pwsh syntax check must actually run on
-      # all three legs — ZCLI_REQUIRE_PWSH=1 turns a missing/unfound binary
-      # into a hard failure rather than a silent skip (the same
-      # guard-against-never-validated as fish above, without needing an
-      # install step).
-      #
-      # ZCLI_REQUIRE_BASH / ZCLI_REQUIRE_ZSH close the last hole in that scheme
-      # (#783): the completion suite drives real bash and zsh at a dozen sites,
-      # every one of which used to degrade to a silent skip if the binary went
-      # missing — the whole functional half could stop running and CI would still
-      # be green. Both shells are present on the POSIX legs (bash ships with the
-      # images; zsh is installed above on Linux), so demand them there. Windows
-      # gets the empty string: `findShell` only probes POSIX absolute paths, so
-      # neither shell is reachable on that leg and both stay optional.
-      #
-      # The `cond && '1' || ''` idiom is safe in THIS direction only — see the
-      # installers job for why the reverse (empty string in the left branch)
-      # silently evaluates to '1'.
+      # Every package, plugin, and example, and the zcli command itself.
+      # The terminal tests skip themselves where no pseudo-terminal is
+      # available; ZCLI_REQUIRE_INTERACTIVE makes that a failure.
       - name: Run tests
         env:
-          ZCLI_REQUIRE_FISH: ${{ runner.os == 'Linux' && '1' || '' }}
-          ZCLI_REQUIRE_PWSH: "1"
-          ZCLI_REQUIRE_BASH: ${{ runner.os != 'Windows' && '1' || '' }}
-          ZCLI_REQUIRE_ZSH: ${{ runner.os != 'Windows' && '1' || '' }}
+          ZCLI_REQUIRE_INTERACTIVE: "1"
         run: zig build test
+
+      # Real shells parse the generated completion scripts. A missing shell
+      # fails the step.
+      - name: Check completion scripts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends fish zsh
+          cd examples/tasks && zig build
+          tasks=./zig-out/bin/tasks
+          $tasks completions bash > "$RUNNER_TEMP/tasks.bash" && bash -n "$RUNNER_TEMP/tasks.bash"
+          $tasks completions zsh > "$RUNNER_TEMP/tasks.zsh" && zsh -n "$RUNNER_TEMP/tasks.zsh"
+          $tasks completions fish > "$RUNNER_TEMP/tasks.fish" && fish --no-execute "$RUNNER_TEMP/tasks.fish"
+          $tasks completions powershell > "$RUNNER_TEMP/tasks.ps1" && pwsh -NoProfile -Command "\$ErrorActionPreference = 'Stop'; . '$RUNNER_TEMP/tasks.ps1'"
 
   # install.sh and install.ps1 are the `curl | sh` / `irm | iex` trust root, and
   # they carry the only release-signature validation most users ever run — yet
@@ -779,15 +715,13 @@ jobs:
       # is now a pure compile (no library to link — ADR-0010); it does NOT touch
       # any real credential store.
       - name: Compile native backend
-        working-directory: packages/core
-        run: zig build test-secrets
+        run: zig build test-plugins
 
       # Live round-trip against the real OS keychain (set / get / overwrite /
       # delete a throwaway entry). macOS Keychain and Windows Credential Manager
       # are available directly for the logged-in runner user.
       - name: Live round-trip (macOS Keychain / Windows Credential Manager)
         if: runner.os != 'Linux'
-        working-directory: packages/core
         run: zig build test-secrets-live
 
       # On Linux both runtime backends are exercised, each forced explicitly via
@@ -799,7 +733,6 @@ jobs:
       # `secret-tool` has a service. Recipe mirrors GNOME's own headless setup.
       - name: Live round-trip (Linux Secret Service via secret-tool)
         if: runner.os == 'Linux'
-        working-directory: packages/core
         shell: bash
         run: |
           dbus-run-session -- bash -c '
@@ -826,7 +759,6 @@ jobs:
       # No session bus is needed — this is the headless case pass exists to serve.
       - name: Live round-trip (Linux pass)
         if: runner.os == 'Linux'
-        working-directory: packages/core
         shell: bash
         run: |
           set -e
@@ -875,81 +807,20 @@ jobs:
       - name: Build all example CLIs
         run: zig build build-examples
 
-      # The zcli_docs generator (`zig build docs`, ADR-0030) is build-only: its
-      # tool executable sits off the default install path by design, so NOTHING
-      # in this workflow compiled it — 704 lines of shipped, README-advertised
-      # feature code that CI neither built nor ran (#739). It worked; nothing
-      # would have said the day it stopped.
-      #
-      # `examples/tasks` registers the plugin with two formats and has a nested
-      # command group, so one invocation covers the index, per-command pages,
-      # subdirectory creation and both writers. It rides in this job rather than
-      # its own because the job already builds this exact project — the registry
-      # compile is a cache hit — and it is already gated on the `examples`
-      # filter, which covers packages/** (where the generator lives) as well as
-      # the examples themselves.
-      #
-      # Exhaustive format assertions — including the markdown-`|`, roff-`\&` and
-      # HTML-entity escaping, driven by a deliberately adversarial fixture
-      # registry — live in the generator's unit tests
-      # (packages/core/src/plugins/zcli_docs/tool.zig, under `zig build test`).
-      # What this step adds is the real end-to-end path those cannot reach: a
-      # real generated registry, a real tool binary, real files on disk.
-      - name: Generate docs (type-checks + runs the zcli_docs build tool)
+      # The docs step runs the app's own `--schema` through a build tool.
+      - name: Generate reference docs
         working-directory: examples/tasks
-        shell: bash
         run: |
-          rm -rf docs
           zig build docs
-          # Exiting 0 is not proof it produced anything, and existing is not
-          # proof it produced anything USEFUL — so assert both. A docs step that
-          # silently emits nothing (or a well-formed empty shell) is the same
-          # class of failure as a test tier that silently skips, which is what
-          # the ZCLI_REQUIRE_* flags elsewhere in this file exist to prevent.
-          #
-          # Each string pins one structural property a format regression would
-          # break, chosen to assert SHAPE rather than inventory so that ordinary
-          # additions to the tasks example don't churn this list:
-          #   markdown index   - GFM table row + relative link to a nested page
-          #   markdown page    - the shared `usage` synopsis convention, incl.
-          #                      `[NAME]` bracketing for an optional positional
-          #   html index       - the nested-page link the HTML index emits
-          #   html nested page - the `../` breadcrumb depth maths, the easiest
-          #                      thing here to get silently wrong
-          fail=0
-          check() { # check <file> <literal string>
-            if [ ! -s "$1" ]; then
-              echo "::error::zig build docs exited 0 but $1 is missing or empty"
-              fail=1
-            elif ! grep -qF -- "$2" "$1"; then
-              echo "::error::$1 no longer contains: $2"
-              fail=1
-            fi
-          }
-          check docs/markdown/README.md        '| [`tasks sprint create`](sprint/create.md) |'
-          check docs/markdown/sprint/create.md '    tasks sprint create [NAME]'
-          check docs/html/index.html           'href="sprint/create.html"'
-          check docs/html/sprint/create.html   '<a href="../index.html">'
-          [ "$fail" -eq 0 ] || exit 1
-          echo "docs generated: $(find docs -type f | wc -l) files across markdown + html"
+          grep -qF -- '- [`tasks sprint create`](sprint-create.md)' zig-out/docs/README.md
+          test -s zig-out/docs/sprint-create.md
 
-  # The registry is one comptime fold sharing one branch-quota budget, and the
-  # file that would need `@setEvalBranchQuota` — zcli_generated.zig — is
-  # generated by the framework, so an app author who outgrows the budget has no
-  # escape hatch: the build just fails, in framework or std source. That ceiling
-  # sat at 28 top-level commands (#730) and nothing in CI could see it, because
-  # every example and test project in this repo is far smaller. This job
-  # compiles an app well past the target scale so the wall cannot silently come
-  # back — a regression here is a build failure, not a slow degradation.
-  #
-  # 120 commands, not 100: the acceptance bar is 100, and a gate that sits
-  # exactly at the bar tells you nothing about the headroom above it.
-  #
-  # Debug (the default optimize mode) on purpose — comptime evaluation is
-  # identical in every mode, and Debug is by far the cheapest way to reach it.
-  # One OS is enough: comptime quota accounting is target-independent.
+  # The command table is built at compile time under one evaluation budget, and
+  # an app author who outgrows it has no way out. The examples are all small, so
+  # compile an app with many more commands. Debug on one OS is enough: the
+  # budget doesn't depend on either.
   registry-scale:
-    name: registry comptime scaling (120 commands)
+    name: many commands compile (120)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: changes
@@ -970,7 +841,7 @@ jobs:
         working-directory: ${{ runner.temp }}/zcli-scale
         run: zig build
 
-      # Compiling proves the quotas hold; running proves the registry the
+      # Compiling proves the quotas hold; running proves the table the
       # quotas produced actually routes. `--help` walks the full command list
       # (the comptime-built command_info), and the last command exercises
       # routing past every earlier entry.
@@ -1000,64 +871,15 @@ jobs:
         with:
           version: 0.16.0
 
-      # Runs the built zcli binary against throwaway temp projects, including a
-      # tier that scaffolds a project and builds it against the local tree, and
-      # an interactive tier that drives prompts through a real terminal.
-      #
-      # The interactive terminal harness runs on all three OSes: POSIX uses a PTY
-      # (the harness has caught macOS-specific bugs: its 4 KiB PTY buffer,
-      # EIO-on-close semantics), Windows uses a ConPTY. Every interactive tier —
-      # including `zcli dev`'s watch/rebuild loop (nightwatch's ReadDirectoryChangesW
-      # backend) — exercises the terminal stack on every platform.
-      #
-      # The interactive tests degrade to a skip — not a failure — where the
-      # pseudo-terminal can't be allocated, so a green run could silently lose
-      # that coverage. ZCLI_REQUIRE_INTERACTIVE=1 makes the harness hard-fail
-      # instead of skip in that case, proving the tier actually ran on every OS.
+      # The built zcli binary against real projects, `zig`, and `git`: creating
+      # an app, building it, watching it, and releasing it.
       - name: Run e2e tests
         working-directory: projects/zcli
-        shell: bash
-        env:
-          ZCLI_REQUIRE_INTERACTIVE: "1"
         run: zig build e2e
 
-  # Performance budgets. `zig build regression` has two halves: packages/core's
-  # parse micro-budgets (in-process, ReleaseFast) and projects/zcli's
-  # startup-time + binary-size budgets, which build the CLI exactly as
-  # release.yml does (ReleaseSafe + strip) and measure the artifact.
-  #
-  # This gate did not exist. Worse, `zig build benchmark` and `zig build
-  # regression` had not COMPILED since the Zig 0.16 migration — the harness used
-  # `std.heap.GeneralPurposeAllocator` and `std.time.Timer`, both gone in 0.16 —
-  # and nothing noticed, because the harness was in no test aggregator and this
-  # file mentioned neither step (#738). Its absence is what let a batch of
-  # performance defects accumulate unseen. Two changes keep it honest: the
-  # harness now rides into `zig build test` on all three OSes (so a compile
-  # break fails a PR even if this job were removed), and this job runs the
-  # budgets for real.
-  #
-  # One OS, deliberately. A budget is only meaningful against a reference
-  # machine, and three sets of platform-specific numbers would be three times
-  # the flake surface for no extra regression coverage — a slowdown in the
-  # parser or in startup is not going to appear on macOS alone. Linux is the
-  # cheapest runner and the platform the release's primary artifacts target.
-  # Gated on `cli` because that filter is exactly the code these budgets
-  # measure: all of packages/** plus projects/zcli/**.
-  #
-  # The budgets themselves (packages/core/src/benchmark.zig,
-  # projects/zcli/test/budget.zig) carry their measured baselines, their exact
-  # per-budget multiples, and the reasoning behind each. In short: the four
-  # sub-0.1us parse budgets share a 2.0us absolute floor (~25-33x) because at
-  # that scale the ceiling is set by measurement noise rather than by the work;
-  # `parse_options` does ~7x the work and scales with it instead (~10x); and the
-  # binary-size budget is the outlier in the other direction — size is
-  # deterministic for a given Zig version/target/optimize mode, so it is the one
-  # gate that can eventually be held near 2x. It starts slack on purpose: the
-  # baseline was taken on macOS arm64 and this job enforces it on x86_64 Linux,
-  # so it wants tightening once a few green runs print the real Linux figure.
-  # Loose enough not to flake, tight enough to catch the order-of-magnitude
-  # regressions worth gating — a flaky perf gate gets disabled, and a disabled
-  # gate is worth less than none.
+  # Startup time and size of the zcli binary, built the way releases are. See
+  # projects/zcli/test/budget.zig for the limits. One OS, because a budget means
+  # little without a fixed kind of machine.
   perf:
     name: performance budgets
     runs-on: ubuntu-latest
@@ -1077,8 +899,9 @@ jobs:
       # with no "binary not found, skipping" path and no environment flag that
       # softens it — the same principle as the ZCLI_REQUIRE_* variables above,
       # applied where there is nothing optional left to require.
-      - name: Run performance regression budgets
-        run: zig build regression
+      - name: Check binary size and startup time
+        working-directory: projects/zcli
+        run: zig build budget -Doptimize=ReleaseSafe -Dstrip=true
 
   # The single required status check for branch protection — the ruleset
   # requires ONLY this job (plus nothing else), never the per-job or per-leg

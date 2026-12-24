@@ -181,6 +181,12 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
     }) })).step);
 
+    // Zig 0.16's fuzzer doesn't compile with error tracing.
+    const fuzz_root = b.createModule(.{ .root_source_file = b.path("src/zcli.zig"), .target = target, .optimize = optimize, .error_tracing = false });
+    for (zcli.import_table.keys(), zcli.import_table.values()) |name, module| fuzz_root.addImport(name, module);
+    b.step("fuzz", "Search for a command line that crashes the framework; pass --fuzz")
+        .dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = fuzz_root, .filters = &.{"any command line"} })).step);
+
     const plugins = b.step("test-plugins", "Run the plugins' tests that touch no real credential store");
     all.dependOn(plugins);
     const native: ?[]const u8 = switch (target.result.os.tag) {

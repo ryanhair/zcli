@@ -89,6 +89,37 @@ test "release bumps, commits, tags, and pushes" {
     _ = try s.run("my-app", 1, &.{ zcli, "release", "patch", "--no-tests", "-m", "Dirty" });
 }
 
+test "dev rebuilds when a file changes" {
+    var s: Sandbox = .init();
+    defer s.deinit();
+    _ = try s.run(".", 0, &.{ zcli, "init", "app", "--zcli", options.zcli_root });
+    var dir = try s.tmp.dir.openDir(io, "app", .{});
+    defer dir.close(io);
+    const log = try s.tmp.dir.createFile(io, "dev.log", .{});
+    defer log.close(io);
+    var child = try std.process.spawn(io, .{
+        .argv = &.{ zcli, "dev" },
+        .cwd = .{ .dir = dir },
+        .stdin = .ignore,
+        .stdout = .ignore,
+        .stderr = .{ .file = log },
+    });
+    defer child.kill(io);
+    try waitFor(&s, "build succeeded", 1);
+    try s.tmp.dir.writeFile(io, .{ .sub_path = "app/src/broken.zig", .data = "test { oops }" });
+    try waitFor(&s, "change detected", 1);
+}
+
+/// Wait until dev.log contains `text` at least `count` times.
+fn waitFor(s: *Sandbox, text: []const u8, count: usize) !void {
+    for (0..1200) |_| {
+        if (std.mem.count(u8, try s.read("dev.log"), text) >= count) return;
+        try io.sleep(.fromMilliseconds(100), .awake);
+    }
+    std.debug.print("dev never printed \"{s}\":\n{s}\n", .{ text, try s.read("dev.log") });
+    return error.TimedOut;
+}
+
 test "workflow files are written once, and only inside a project" {
     var s: Sandbox = .init();
     defer s.deinit();

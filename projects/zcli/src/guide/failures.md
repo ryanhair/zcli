@@ -13,4 +13,4 @@ the command passes that error on:
   return ctx.failAs(error.NotLoggedIn, .{}, "run `app login` first", .{});
 
 Any other error exits with status 1 and prints its name. Mistakes in the user's
-input exit with status 2 before execute runs.
+input exit with status 2 before execute runs, and an unknown command with 3.

@@ -395,3 +395,30 @@ test "context helpers degrade to plain output when captured" {
     try std.testing.expect(std.mem.startsWith(u8, result.stdout, "line 1\n"));
     try std.testing.expect(std.mem.indexOf(u8, result.stdout, "bold") != null);
 }
+
+/// Any command line at all must end in an ordinary exit status, without a
+/// crash or a leak. `zig build fuzz --fuzz=1K` searches for one that doesn't.
+fn anyArgv(_: void, smith: *testing.Smith) !void {
+    const words = [_][]const u8{ "deploy", "greet", "hi", "--region", "--region=us", "-rus", "-qv", "--no-color", "--zone=primary,canary_two", "--", "-", "--=", "-h", "--help", "--explain", "--schema", "--json", "__complete", "300", "" };
+    var buffers: [8][16]u8 = undefined;
+    var argv: [8][]const u8 = undefined;
+    var n: usize = 0;
+    while (n < argv.len and !smith.eos()) : (n += 1) {
+        const word = smith.value(u8);
+        argv[n] = if (word < 200) words[word % words.len] else buffers[n][0..smith.slice(&buffers[n])];
+        // The operating system can't pass a NUL.
+        if (std.mem.indexOfScalar(u8, argv[n], 0)) |end| argv[n] = argv[n][0..end];
+    }
+    defer Config.events.clearAndFree(testing.allocator);
+    const r = try run(&app, .{ .argv = argv[0..n] });
+    defer r.deinit();
+    // 4 is what `greet` returns when it is given nobody.
+    if (std.mem.indexOfScalar(u8, &.{ 0, 2, 3, 4 }, r.status) == null) {
+        std.debug.print("status {d} for {f}\n{s}\n", .{ r.status, std.json.fmt(argv[0..n], .{}), r.stderr });
+        return error.UnexpectedStatus;
+    }
+}
+
+test "any command line ends in an ordinary status" {
+    try testing.fuzz({}, anyArgv, .{});
+}
