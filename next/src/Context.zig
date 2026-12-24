@@ -121,12 +121,12 @@ pub fn addIssue(self: *Context, issue: Issue) error{OutOfMemory}!void {
     try self.issues.append(self.allocator, issue);
 }
 
-/// Report a value that did not parse or validate. Values from the environment
-/// or a config file are not echoed: that is where people keep secrets.
+/// Report a value that did not parse or validate. Values from stdin, the
+/// environment, or a config file are not echoed: that is where people keep secrets.
 pub fn invalidValue(self: *Context, field: *const schema.Field, is_option: bool, slot: schema.Slot, text: []const u8, reason: ?[]const u8) error{OutOfMemory}!void {
     const a = self.allocator;
     const subject = if (is_option) try std.fmt.allocPrint(a, "--{s}", .{field.long}) else try std.fmt.allocPrint(a, "<{s}>", .{field.long});
-    const shown = if (field.secret or slot.source == .env or slot.source == .config) "" else try std.fmt.allocPrint(a, " '{s}'", .{text});
+    const shown = if (field.secret or slot.source == .stdin or slot.source == .env or slot.source == .config) "" else try std.fmt.allocPrint(a, " '{s}'", .{text});
     const from = if (slot.origin.len > 0) try std.fmt.allocPrint(a, " (from {s})", .{slot.origin}) else "";
     try self.addIssue(.{
         .kind = .invalid,

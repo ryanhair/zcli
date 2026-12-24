@@ -13,6 +13,7 @@ pub const Options = struct {
     version: []const u8,
     description: []const u8,
     external_commands: bool,
+    response_files: bool = false,
     plugins: []const PluginImport,
 };
 
@@ -54,9 +55,10 @@ pub fn render(a: std.mem.Allocator, io: std.Io, src: std.Io.Dir, options: Option
         \\    .version = "{f}",
         \\    .description = "{f}",
         \\    .external_commands = {},
+        \\    .response_files = {},
         \\    .commands = &.{{
         \\
-    , .{ std.zig.fmtString(options.name), std.zig.fmtString(options.version), std.zig.fmtString(options.description), options.external_commands });
+    , .{ std.zig.fmtString(options.name), std.zig.fmtString(options.version), std.zig.fmtString(options.description), options.external_commands, options.response_files });
     for (commands.items) |c| {
         if (c.file) |file|
             try w.print("        zcli.command(\"{f}\", @import(\"{f}\")),\n", .{ std.zig.fmtString(c.path), std.zig.fmtString(file) })

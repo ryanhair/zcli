@@ -11,7 +11,7 @@ const Context = @import("Context.zig");
 pub const Kind = enum { flag, value, list };
 
 /// Where a field's final value came from, lowest precedence last.
-pub const Source = enum { argument, env, config, default, unset };
+pub const Source = enum { argument, stdin, env, config, default, unset };
 
 pub const Candidate = struct {
     value: []const u8,
@@ -38,6 +38,8 @@ pub const Field = struct {
     choices: []const []const u8 = &.{},
     env: ?[]const u8 = null,
     delimiter: ?u8 = null,
+    /// `-` on the command line means "read this value from stdin".
+    stdin: bool = false,
     /// Field names that must also be supplied when this one is.
     requires: []const []const u8 = &.{},
     /// Never print this value (diagnostics, `--explain`).
@@ -120,6 +122,8 @@ pub const App = struct {
     plugins: []const Plugin = &.{},
     /// Run `<app>-<name>` from PATH when `<name>` is not a built-in command.
     external_commands: bool = false,
+    /// Replace `@file` arguments with the lines of that file.
+    response_files: bool = false,
 
     /// Iterate file commands, then plugin commands.
     pub fn iterate(self: *const App) Iterator {

@@ -297,6 +297,64 @@ test "a handled failure's message is not shown for a later error" {
     try testing.expectEqual(1, moved_on.status);
 }
 
+const note = struct {
+    pub const meta = .{ .options = .{
+        .body = .{ .stdin = true, .env = "BODY", .validate = noTabs },
+        .title = .{ .stdin = true },
+    } };
+    pub const Args = struct { tags: []const []const u8 };
+    pub const Options = struct { body: []const u8 = "", title: []const u8 = "" };
+    fn noTabs(text: []const u8) ?[]const u8 {
+        return if (std.mem.indexOfScalar(u8, text, '\t') != null) "tabs are not allowed" else null;
+    }
+    pub fn execute(args: Args, o: Options, ctx: *zcli.Context) !void {
+        try ctx.stdout().print("[{s}][{s}]", .{ o.title, o.body });
+        for (args.tags) |t| try ctx.stdout().print("<{s}>", .{t});
+    }
+};
+
+test "a value from stdin" {
+    const cases = [_]struct { zcli.testing.RunOptions, u8, []const u8, []const u8 }{
+        .{ .{ .argv = &.{ "--body", "-" }, .stdin = "two\nlines\n" }, 0, "[][two\nlines\n]", "" },
+        .{ .{ .argv = &.{"--body=-"} }, 0, "[][]", "" },
+        // Only the final, typed value counts.
+        .{ .{ .argv = &.{ "--body", "-", "--body", "x" }, .stdin = "no" }, 0, "[][x]", "" },
+        .{ .{ .env = &.{.{ "BODY", "-" }}, .stdin = "no" }, 0, "[][-]", "" },
+        .{ .{ .argv = &.{ "--body", "-", "--title", "-" } }, 2, "", "--body and --title can't both read stdin" },
+        .{ .{ .argv = &.{ "--body", "-" }, .stdin = "s3cret\t" }, 2, "", "Invalid value for --body (from stdin): tabs are not allowed" },
+    };
+    for (cases) |c| {
+        const r = try run(note, c[0]);
+        defer r.deinit();
+        try testing.expectEqual(c[1], r.status);
+        try testing.expectEqualStrings(c[2], r.stdout);
+        try testing.expect(std.mem.indexOf(u8, r.stderr, c[3]) != null and std.mem.indexOf(u8, r.stderr, "s3cret") == null);
+    }
+}
+
+test "response files" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "args", .data = "# note\r\n--title\r\n  two words \n\n@nested\n" });
+    var buffer: [128]u8 = undefined;
+    const file = try std.fmt.bufPrint(&buffer, "@.zig-cache/tmp/{s}/args", .{tmp.sub_path});
+    const on: zcli.App = comptime .{ .name = "note", .commands = &.{zcli.command("", note)}, .response_files = true };
+    const off: zcli.App = comptime .{ .name = "note", .commands = &.{zcli.command("", note)} };
+    const cases = [_]struct { bool, []const []const u8, u8, []const u8 }{
+        .{ true, &.{ file, "@", "last" }, 0, "[two words][]<@nested><@><last>" },
+        .{ true, &.{ "--", file }, 0, "[][]<@" },
+        .{ false, &.{"@scope/pkg"}, 0, "[][]<@scope/pkg>" },
+        .{ true, &.{"@missing"}, 2, "Cannot read arguments from missing: no such file" },
+    };
+    for (cases) |c| {
+        const options: zcli.testing.RunOptions = .{ .argv = c[1] };
+        const r = if (c[0]) try run(&on, options) else try run(&off, options);
+        defer r.deinit();
+        try testing.expectEqual(c[2], r.status);
+        try testing.expect(std.mem.startsWith(u8, r.stdout, c[3]) or std.mem.indexOf(u8, r.stderr, c[3]) != null);
+    }
+}
+
 test "completion" {
     try expectRun(.{ .argv = &.{ "__complete", "de" } }, 0, "deploy\tDeploy a service\n", "");
     try expectRun(.{ .argv = &.{ "__complete", "db", "" } }, 0, "whoami\n", "");

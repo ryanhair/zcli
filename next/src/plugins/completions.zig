@@ -10,10 +10,10 @@ pub const meta = .{ .name = "completions" };
 pub const commands = .{ .completions = struct {
     pub const meta = .{
         .description = "Print a shell completion script",
-        .examples = &.{ "completions zsh > ~/.zfunc/_myapp", "completions fish | source" },
+        .examples = &.{ "completions zsh > ~/.zfunc/_myapp", "completions fish | source", "completions powershell | Out-String | Invoke-Expression" },
         .args = .{ .shell = "Shell to generate for" },
     };
-    pub const Args = struct { shell: enum { bash, zsh, fish } };
+    pub const Args = struct { shell: enum { bash, zsh, fish, powershell } };
     pub const Options = struct {};
 
     pub fn execute(args: Args, _: Options, ctx: *Context) !void {
@@ -21,6 +21,7 @@ pub const commands = .{ .completions = struct {
             .bash => bash,
             .zsh => zsh,
             .fish => fish,
+            .powershell => powershell,
         };
         const ident = try ctx.allocator.dupe(u8, ctx.app.name);
         for (ident) |*c| if (!std.ascii.isAlphanumeric(c.*)) {
@@ -69,6 +70,38 @@ const zsh =
     \\    (( ${#values} )) && _describe '@APP@' values
     \\}
     \\if [[ "$funcstack[1]" == "_@FN@" ]]; then _@FN@ "$@"; else compdef _@FN@ @APP@; fi
+    \\
+;
+
+// Before 7.3, PowerShell drops an empty argument unless it is spelled `""`.
+const powershell =
+    \\Register-ArgumentCompleter -Native -CommandName '@APP@' -ScriptBlock {
+    \\    param($partial, $ast, $cursor)
+    \\    $words = @('__complete')
+    \\    foreach ($e in @($ast.CommandElements | Select-Object -Skip 1)) {
+    \\        if ($e.Extent.EndOffset -ge $cursor) { break }
+    \\        $words += if ($e -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $e.Value } else { $e.Extent.Text }
+    \\    }
+    \\    $legacy = $PSVersionTable.PSVersion -lt [version]'7.3' -or $PSNativeCommandArgumentPassing -eq 'Legacy'
+    \\    $words += if ($partial -eq '' -and $legacy) { '""' } else { "$partial" }
+    \\    $encoding = [Console]::OutputEncoding
+    \\    try {
+    \\        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    \\        $lines = @(& $ast.GetCommandName() @words 2>$null)
+    \\    } finally { [Console]::OutputEncoding = $encoding }
+    \\    foreach ($line in $lines) {
+    \\        if ($line -eq ':file' -or $line -eq ':dir') {
+    \\            $found = [System.Management.Automation.CompletionCompleters]::CompleteFilename($partial)
+    \\            if ($line -eq ':dir') { $found = $found | Where-Object ResultType -eq 'ProviderContainer' }
+    \\            $found
+    \\            continue
+    \\        }
+    \\        $value, $about = $line -split "`t", 2
+    \\        if (-not $about) { $about = $value }
+    \\        $text = if ($value -match '[^\w\-=./:\\+%]') { "'" + $value.Replace("'", "''") + "'" } else { $value }
+    \\        [System.Management.Automation.CompletionResult]::new($text, $value, 'ParameterValue', $about)
+    \\    }
+    \\}
     \\
 ;
 

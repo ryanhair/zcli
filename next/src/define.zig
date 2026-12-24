@@ -93,6 +93,8 @@ pub fn plugin(comptime File: type) schema.Plugin {
     const options_meta = attr(meta, "options", .{});
     const option_fields = fields(where, Options, options_meta, .option);
 
+    for (option_fields) |f| if (f.stdin) @compileError(where ++ "options." ++ f.name ++ ".stdin: stdin belongs to the command");
+
     var commands: []const schema.Command = &.{};
     if (@hasDecl(P, "commands")) {
         for (@typeInfo(@TypeOf(P.commands)).@"struct".fields) |f| {
@@ -166,7 +168,7 @@ pub fn check(comptime app: schema.App) void {
 const Position = enum { positional, option };
 
 const field_keys = [_][]const u8{ "description", "validate", "complete", "secret" };
-const option_keys = field_keys ++ [_][]const u8{ "short", "name", "env", "delimiter", "requires", "no_config" };
+const option_keys = field_keys ++ [_][]const u8{ "short", "name", "env", "delimiter", "requires", "no_config", "stdin" };
 
 fn fields(comptime where: []const u8, comptime T: type, comptime meta: anytype, comptime position: Position) []const Field {
     const what = if (position == .option) "options" else "args";
@@ -193,6 +195,8 @@ fn fields(comptime where: []const u8, comptime T: type, comptime meta: anytype, 
             if (short != null and other.short == short) @compileError(label ++ ": -" ++ .{short.?} ++ " is declared twice");
         }
         if (short == 'h') @compileError(label ++ ": -h is reserved for --help");
+        const stdin = attr(m, "stdin", false);
+        if (stdin and (E != []const u8 or list)) @compileError(label ++ ".stdin: only a single text value can be read from stdin");
         var requires: []const []const u8 = &.{};
         for (attr(m, "requires", .{})) |r| requires = requires ++ .{optionName(label ++ ".requires", T, r)};
         out = out ++ .{Field{
@@ -207,6 +211,7 @@ fn fields(comptime where: []const u8, comptime T: type, comptime meta: anytype, 
             .choices = value.choices(E),
             .env = attr(m, "env", null),
             .delimiter = attr(m, "delimiter", null),
+            .stdin = stdin,
             .requires = requires,
             .secret = attr(m, "secret", false),
             .no_config = attr(m, "no_config", false),

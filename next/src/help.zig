@@ -95,6 +95,7 @@ fn notes(a: std.mem.Allocator, f: schema.Field, siblings: []const schema.Field) 
         if (f.delimiter) |d| try w.print(" [repeatable, or separate with '{c}']", .{d}) else try w.writeAll(" [repeatable]");
     }
     if (f.default) |d| if (f.kind != .flag) try w.print(" [default: {s}]", .{if (f.secret) "hidden" else d});
+    if (f.stdin) try w.writeAll(" ['-' reads stdin]");
     if (f.env) |e| try w.print(" [env: {s}]", .{e});
     for (f.requires) |needed| for (siblings) |s| {
         if (std.mem.eql(u8, s.name, needed)) try w.print(" [needs --{s}]", .{s.long});

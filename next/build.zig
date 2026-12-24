@@ -21,6 +21,9 @@ pub const AppOptions = struct {
     plugins: []const Plugin = &.{},
     /// Run `<name>-<command>` from PATH for commands the app doesn't have.
     external_commands: bool = false,
+    /// Replace an `@file` argument with that file's lines. Off by default: `@`
+    /// starts ordinary values too, and this reads any file the user can.
+    response_files: bool = false,
     /// Default to the standard `-Dtarget` and `-Doptimize` options.
     target: ?std.Build.ResolvedTarget = null,
     optimize: ?std.builtin.OptimizeMode = null,
@@ -62,6 +65,7 @@ pub fn app(b: *std.Build, options: AppOptions) App {
         .version = readVersion(b),
         .description = options.description,
         .external_commands = options.external_commands,
+        .response_files = options.response_files,
         .plugins = plugins.items,
     });
 

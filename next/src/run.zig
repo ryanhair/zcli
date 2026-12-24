@@ -13,6 +13,8 @@ const suggest = @import("suggest.zig");
 const external = @import("external.zig");
 const Context = @import("Context.zig");
 const Stdio = @import("Stdio.zig");
+const console_utf8 = @import("console_utf8.zig");
+const response_file = @import("response_file.zig");
 
 pub const Status = struct {
     pub const ok = 0;
@@ -24,6 +26,8 @@ pub const Status = struct {
 
 /// The body of a generated `main`.
 pub fn run(app: *const schema.App, init: std.process.Init) u8 {
+    const console = console_utf8.enable();
+    defer console.restore();
     var stdio: Stdio = undefined;
     stdio.initProcess(init.io);
     const argv = init.minimal.args.toSlice(init.arena.allocator()) catch return Status.failed;
@@ -72,11 +76,13 @@ pub fn invoke(app: *const schema.App, invocation: Invocation) u8 {
     return status;
 }
 
-fn lifecycle(ctx: *Context, argv: []const []const u8) !u8 {
+fn lifecycle(ctx: *Context, raw_argv: []const []const u8) !u8 {
+    var argv = raw_argv;
     if (argv.len > 0 and std.mem.eql(u8, argv[0], complete.entry)) {
         try complete.run(ctx, argv[1..]);
         return Status.ok;
     }
+    if (ctx.app.response_files) argv = try response_file.expand(ctx, argv);
     var parsed = try parse.parse(ctx, argv);
     ctx.command = parsed.command;
     ctx.json = parsed.builtins.json;
@@ -151,6 +157,7 @@ fn lifecycle(ctx: *Context, argv: []const []const u8) !u8 {
         return Status.usage;
     }
 
+    try parse.readStdin(ctx, parsed.command.options, parsed.options);
     // Decoding happens before any hook, so invalid input has no side effects.
     try run_command(ctx, parsed.args, parsed.options, .check);
     if (ctx.issues.items.len > 0) {

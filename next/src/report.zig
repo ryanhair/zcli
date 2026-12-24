@@ -102,7 +102,7 @@ pub fn explain(ctx: *Context, parsed: *const parse.Parsed) !void {
             .value = shown,
             .source = switch (slot.source) {
                 .argument => "command line",
-                .env, .config => slot.origin,
+                .stdin, .env, .config => slot.origin,
                 .default, .unset => if (f.required) "required" else "default",
             },
         });
@@ -179,6 +179,7 @@ fn fieldJson(j: *std.json.Stringify, f: schema.Field) !void {
     if (f.choices.len > 0) try member(j, "choices", f.choices);
     if (f.env) |e| try member(j, "env", e);
     if (f.delimiter) |d| try member(j, "delimiter", @as([]const u8, &.{d}));
+    if (f.stdin) try member(j, "stdin", true);
     if (f.requires.len > 0) try member(j, "requires", f.requires);
     try j.endObject();
 }

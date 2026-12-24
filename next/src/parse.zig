@@ -247,6 +247,26 @@ pub fn applyEnvironment(ctx: *Context, fields: []const Field, slots: []Slot) !vo
     }
 }
 
+const stdin_limit = 16 << 20;
+
+/// Replace a `-` given for a `.stdin` option with everything on stdin, byte for
+/// byte. Only a value typed on the command line counts.
+pub fn readStdin(ctx: *Context, fields: []const Field, slots: []Slot) !void {
+    for (fields, slots) |*field, *slot| {
+        if (!wantsStdin(field, slot.*)) continue;
+        const text = ctx.stdin().allocRemaining(ctx.allocator, .limited(stdin_limit)) catch |err| return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.StreamTooLong => ctx.failWith(.{ .code = "stdin_too_large", .status = 2 }, "stdin is larger than 16 MiB, the most --{s} accepts", .{field.long}),
+            error.ReadFailed => ctx.failWith(.{ .code = "stdin_failed" }, "could not read stdin for --{s}", .{field.long}),
+        };
+        slot.* = .{ .values = try ctx.allocator.dupe([]const u8, &.{text}), .source = .stdin, .origin = "stdin" };
+    }
+}
+
+fn wantsStdin(field: *const Field, slot: Slot) bool {
+    return field.stdin and slot.source == .argument and std.mem.eql(u8, slot.values[slot.values.len - 1], "-");
+}
+
 /// Required, `requires`, and `exclusive`, after every source has been asked.
 pub fn checkConstraints(ctx: *Context, parsed: *const Parsed) !void {
     const a = ctx.allocator;
@@ -277,6 +297,15 @@ pub fn checkConstraints(ctx: *Context, parsed: *const Parsed) !void {
                 .message = try std.fmt.allocPrint(a, "--{s} only works together with --{s}", .{ f.long, command.options[i].long }),
             });
         }
+    }
+    var reader: ?[]const u8 = null;
+    for (command.options, parsed.options) |*f, slot| {
+        if (!wantsStdin(f, slot)) continue;
+        if (reader) |other| try ctx.addIssue(.{
+            .kind = .conflict,
+            .subject = try std.fmt.allocPrint(a, "--{s}", .{f.long}),
+            .message = try std.fmt.allocPrint(a, "--{s} and --{s} can't both read stdin", .{ other, f.long }),
+        }) else reader = f.long;
     }
     for (command.exclusive) |set| {
         var first: ?[]const u8 = null;
