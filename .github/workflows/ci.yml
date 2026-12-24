@@ -796,14 +796,7 @@ jobs:
       # documented idioms fails CI, rather than silently rotting the examples
       # (and the AI context sourced from them).
       #
-      # This job only compiles (install-target) the examples — it deliberately
-      # does NOT run their `zig build test` (#345's premise). That's not a gap:
-      # the root `test_projects` loop in build.zig already runs `zig build
-      # test` as a subprocess in every example directory (exercising each
-      # command's `addCommandTests` blocks), and that loop feeds the root
-      # `test` step, which is exactly what the `test` job below runs via
-      # `zig build test` on all three OSes. Adding a second `zig build test`
-      # here would just re-run the same work a second time on a fourth OS.
+      # Their tests run as part of `zig build test` in the unit test job.
       - name: Build all example CLIs
         run: zig build build-examples
 

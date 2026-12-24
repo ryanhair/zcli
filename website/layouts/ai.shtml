@@ -46,140 +46,89 @@
     <div class="layout">
       <nav class="toc" aria-label="On this page">
         <p class="toc-label">Built for agents</p>
-        <a href="#intro">The thesis</a>
-        <p class="toc-label">Mechanisms</p>
-        <a href="#arena">Leak-free by construction</a>
-        <a href="#contract">Errors that name the fix</a>
-        <a href="#scaffold">Mechanical edits</a>
-        <a href="#loop">The loop, live</a>
-        <a href="#context">Drift-proof context</a>
-        <a href="#testing">Headless verification</a>
-        <p class="toc-label">Details</p>
-        <a href="#adrs">The decisions</a>
+        <a href="#intro">Overview</a>
+        <a href="#arena">No memory to manage</a>
+        <a href="#contract">Errors that say what's wrong</a>
+        <a href="#context">Up-to-date reference</a>
+        <a href="#testing">Checking without a terminal</a>
+        <a href="#loop">The loop</a>
       </nav>
 
       <article class="doc">
         <section id="intro">
           <h1>Built for coding agents</h1>
-          <p class="sub">CLIs are increasingly written with — and increasingly by — coding agents. zcli is designed so that's safe and productive by construction, not by hoping the model gets Zig right.</p>
-          <p>This isn't an AI feature bolted on. It's a set of decisions made early, each aimed at one question: when a coding agent writes a command, what goes wrong, and who catches it? Zig gives an agent no garbage collector and a manual-memory model it has little training data for. A runtime CLI framework gives it a builder API to misremember. zcli's answer is to remove those failure modes at the level where they occur — the allocator, the compiler, the scaffolder, and the reference the agent reads — so the loop of <em>write → verify → fix</em> closes without a human decoding a type error in the middle.</p>
-          <p>Every mechanism below is real and shipping. This page is for a human deciding on a framework; <a href="#loop">the transcript below</a> shows the agent-facing loop in practice.</p>
+          <p class="sub">Coding agents write a lot of command-line tools, and know little about any one Zig framework. zcli is designed so that they can get a command right anyway.</p>
+          <p>An agent has to know where code goes, avoid mistakes nobody will notice, and find out whether it worked. The same things help a person new to Zig.</p>
         </section>
 
         <section id="arena">
-          <h2>Leak-free by construction</h2>
-          <p>The failure mode of AI-written Zig that is simultaneously silent, hard to debug, and specific to the language is memory: a leak or a use-after-free that compiles clean and passes the happy-path test. Every other failure has an owner — the compiler catches code that doesn't build, tests catch wrong behavior — but memory had none.</p>
-          <p>So each command's <code>execute()</code> receives an allocator backed by a per-command <strong>arena</strong>. A command runs once and exits; the arena is dropped wholesale when it returns. The idiom is <em>"never call <code>free</code>; the arena reclaims everything at command end"</em> — and business logic an agent writes into that body is leak-free whether or not the agent understood Zig's ownership rules.</p>
+          <h2>No memory to manage</h2>
+          <p>Memory mistakes in Zig can compile, pass a simple test, and fail later. A command avoids most of them by allocating from <code>ctx.allocator</code>, an arena that is released when the command ends. There is nothing to free:</p>
           <div class="code">
             <div class="code-head"><span class="fname">src/commands/repo.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">pub fn</span> <span class="fn">execute</span>(args: Args, _: Options, context: <span class="kw">anytype</span>) !<span class="kw">void</span> {
-    <span class="kw">const</span> a = context.allocator;              <span class="cm">// the per-command arena</span>
-    <span class="kw">const</span> url = <span class="kw">try</span> std.fmt.<span class="fn">allocPrint</span>(a, <span class="str">"https://api.github.com/repos/{s}"</span>, .{args.slug});
-    <span class="kw">var</span> res = <span class="kw">try</span> context.http.<span class="fn">get</span>(a, url, .{});
-    <span class="kw">const</span> repo = <span class="kw">try</span> res.<span class="fn">json</span>(Repo, a);
-    <span class="cm">// no defer, no free — the arena reclaims it all when execute() returns</span>
-    <span class="kw">try</span> context.<span class="fn">stdout</span>().<span class="fn">print</span>(<span class="str">"{s} — ★ {d}\n"</span>, .{ repo.full_name, repo.stargazers_count });
-}</pre>
+<pre><span class="kw">const</span> repo = (<span class="kw">try</span> response.<span class="fn">json</span>(Repo, ctx.allocator)).value;
+<span class="kw">try</span> ctx.<span class="fn">stdout</span>().<span class="fn">print</span>(<span class="str">"{s}: {d} stars\n"</span>, .{ repo.full_name, repo.stargazers_count });</pre>
           </div>
-          <div class="callout"><b>ADR-0001</b> The one advanced case — a long-running <code>watch</code>/<code>dev</code> loop — resets its arena between iterations. Everything else just never frees.</div>
+          <p>Why it works this way is recorded in <a href="https://github.com/ryanhair/zcli/blob/main/docs/adr/0001-arena-per-command-allocator.md" target="_blank" rel="noopener">ADR-0001</a>.</p>
         </section>
 
         <section id="contract">
-          <h2>Errors that name the file and show the fix</h2>
-          <p>A command is a contract: a <code>meta</code> block, an <code>Args</code> struct, an <code>Options</code> struct, and an <code>execute</code> function. That contract is validated at compile time — but a raw Zig type error is exactly the thing a non-Zig-fluent human (or the agent) burns a turn decoding. So the validation is written to fail with a message that names the offending command file and states the correction directly.</p>
-          <p>An agent that forgets the <code>Options</code> struct, mistypes a field, or wires up a default that doesn't parse doesn't get a stack of generic type mismatches — it gets a sentence it can act on. That turns the compiler into a fast, precise reviewer: the agent iterates against it directly, no human in the loop to translate.</p>
-          <div class="callout"><b>Verify</b> The whole loop is <code>zig build</code> plus tests. An agent's edit either compiles into a working command or comes back with a named, actionable error — the same signal a human would want, just phrased for a machine to fix.</div>
-        </section>
-
-        <section id="scaffold">
-          <h2>Structure changes are mechanical edits</h2>
-          <p>Because a command is a file and its path is its command path, changing the shape of a CLI is a filesystem operation — not freeform code an agent has to author and get right. The meta-CLI does those edits mechanically:</p>
+          <h2>Errors that say what's wrong</h2>
+          <p>Every command has the same four parts: <code>meta</code>, <code>Args</code>, <code>Options</code>, and <code>execute</code>. They are checked at compile time, and the message names the command and the fix:</p>
           <div class="code">
-            <div class="code-head"><span class="fname">terminal</span><span class="lang">sh</span></div>
-<pre><span class="c-prompt">$</span> <span class="c-cmd">zcli</span> add command users/create <span class="c-mut"># → src/commands/users/create.zig</span>
-<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> add arg users/create name --type []const u8
-<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> add option users/create admin --type bool --default false
-<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> mv users/create accounts/create
-<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> rm command users/create</pre>
+            <div class="code-head"><span class="fname">zig build</span><span class="lang">error</span></div>
+<pre><span class="c-err">error:</span> command 'deploy': missing `pub const Options = struct {};`
+<span class="c-err">error:</span> command 'deploy': meta: unknown key 'descripton' (expected description, examples, aliases, hidden, args, options, exclusive)</pre>
           </div>
-          <p>The division of labor is the point: the agent uses <code>add</code>/<code>rm</code>/<code>mv</code> to change structure, and writes freeform code only inside <code>execute()</code> bodies — where the arena has already made it safe. Renaming a command becomes a well-defined operation instead of a multi-file refactor an agent might do halfway.</p>
-          <p>The contract starts at <code>zcli init</code>: every wizard prompt has a flag (<code>--template</code>, <code>--plugins</code>, <code>--upgrade-repo</code>, <code>--github</code>, …), <code>--defaults</code> answers every remaining prompt with its default — implied when stdin isn't a TTY — and <code>--dry-run</code> prints the plan without writing. An agent scaffolds a whole project in one non-interactive call, and init verifies its own output with a real <code>zig build</code> before reporting success.</p>
-        </section>
-
-        <section id="loop">
-          <h2>An agent adding a command, first try</h2>
-          <p>The loop <code>zcli guide</code> teaches an agent: read what exists, change structure with the scaffolder, write logic freeform, verify with <code>zig build test</code>.</p>
-          <div class="transcript">
-<span class="t-you">you:</span> add a "users create" command that takes a name and an --admin flag
-<span class="t-agent">agent:</span> <span class="t-cmd">zcli tree --show-options</span>
-<span class="t-agent">agent:</span> <span class="t-cmd">zcli add command users/create --description "Create a user"</span>
-<span class="t-ok">  ✔</span> Created src/commands/users/create.zig
-<span class="t-agent">agent:</span> <span class="t-cmd">zcli add arg users/create name --type []const u8</span>
-<span class="t-ok">  ✔</span> Added argument 'name' to src/commands/users/create.zig
-<span class="t-agent">agent:</span> <span class="t-cmd">zcli add option users/create admin --type bool --default false --short a</span>
-<span class="t-ok">  ✔</span> Added option --admin to src/commands/users/create.zig
-<span class="t-agent">agent:</span> <span class="t-mut">writes execute() body freeform</span>
-<span class="t-agent">agent:</span> <span class="t-cmd">zig build test</span>
-<span class="t-ok">  ✓</span> All tests passed
-          </div>
+          <p>There is no list of commands to keep in step. Adding a file adds the command, and deleting the file removes it.</p>
         </section>
 
         <section id="context">
-          <h2>Drift-proof, version-matched context</h2>
-          <p>Coding agents are fluent in mainstream languages but have almost no zcli in their training data, and what little they might pick up goes stale the moment the framework changes — a renamed <code>Context</code> field, a plugin config shape that moved. Stale context is worse than none: it actively steers the model toward APIs that no longer exist. zcli solves this with two artifacts that can't drift.</p>
-          <h3>The AGENTS.md spine</h3>
-          <p><code>zcli init</code> scaffolds an <code>AGENTS.md</code> into every project. It's deliberately <strong>thin and frozen</strong> — safe to freeze because it speaks in <code>zcli</code> commands, not Zig signatures, and commands are a far more stable contract than code. It carries the project's identity, the write→verify→fix loop, a short set of high-leverage invariants (never <code>free</code> in <code>execute()</code>; change structure with the scaffolder; file path = command path), and a pointer to the guide. No signature ever lives here, so it never goes out of date.</p>
-          <h3>zcli guide</h3>
-          <p>The volatile detail — API signatures, the primitive catalog, worked examples — lives in <code>zcli guide</code>, served from the <em>pinned zcli version in your <code>build.zig.zon</code></em>. It is drift-proof by construction: the reference an agent reads is generated from the exact zcli it's compiling against, not a training-data snapshot. And its examples are the repo's canonical example CLIs, which CI compiles — so a breaking change to the framework breaks the build and forces the context up to date.</p>
+          <h2>Up-to-date reference</h2>
+          <p>What a model remembers about a young framework is probably out of date. zcli gives it something better to read:</p>
+          <ul>
+            <li><strong>AGENTS.md</strong>, which <code>zcli init</code> adds to every app. It is a few lines that say where commands live and which tools to use.</li>
+            <li><strong>zcli guide</strong>, a reference on each topic with working code. It is built into the <code>zcli</code> command, so it describes the version you have installed.</li>
+            <li><strong>--schema</strong>, which prints every command in your app, with its arguments and options, as JSON.</li>
+          </ul>
           <div class="code">
             <div class="code-head"><span class="fname">terminal</span><span class="lang">sh</span></div>
-<pre><span class="c-prompt">$</span> <span class="c-cmd">zcli</span> guide arena
-arena — the per-command allocator
-
-`context.allocator` is an arena scoped to this one command run. Allocate
-freely and NEVER free/deinit memory you take from it — the whole arena is
-reclaimed when execute() returns (ADR-0001).</pre>
+<pre><span class="c-prompt">$</span> <span class="c-cmd">zcli</span> guide input
+<span class="c-prompt">$</span> <span class="c-cmd">zig</span> build run -- <span class="c-flag">--schema</span></pre>
           </div>
-          <div class="callout"><b>ADR-0004 · ADR-0008</b> Three layers, each with the stability its content needs: a frozen spine, a version-matched guide, and the live project state (<code>zcli tree --show-options</code>). Drift-sensitive content lives only in the layer pinned to the code.</div>
         </section>
 
         <section id="testing">
-          <h2>Headless verification</h2>
-          <p>An agent can't watch a terminal repaint, so "did the output come out right?" has to be answerable in code. zcli commands run in-process against a real ANSI-parsing virtual terminal, and the assertions are on <em>meaning</em> — text, color, attributes — not raw escape codes:</p>
+          <h2>Checking without a terminal</h2>
+          <p>A test runs a command as its users do, with arguments in and text out, and without starting a process:</p>
           <div class="code">
-            <div class="code-head"><span class="fname">src/commands/deploy_test.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">const</span> testing = <span class="fn">@import</span>(<span class="str">"zcli-testing"</span>);
-
-<span class="kw">test</span> <span class="str">"deploy prints a green success line"</span> {
-    <span class="kw">var</span> result = <span class="kw">try</span> testing.<span class="fn">runCommand</span>(DeployCommand, .{
-        .args = .{ .service = <span class="str">"api"</span> },
-        .options = .{ .env = <span class="str">"staging"</span> },
-    });
+            <div class="code-head"><span class="fname">src/commands/deploy.zig</span><span class="lang">zig</span></div>
+<pre><span class="kw">test</span> <span class="str">"deploys to the chosen environment"</span> {
+    <span class="kw">const</span> result = <span class="kw">try</span> zcli.testing.<span class="fn">run</span>(<span class="at">@This</span>(), .{ .argv = &amp;.{ <span class="str">"api"</span>, <span class="str">"--env"</span>, <span class="str">"staging"</span> } });
     <span class="kw">defer</span> result.<span class="fn">deinit</span>();
-    <span class="kw">try</span> std.testing.<span class="fn">expect</span>(result.term.<span class="fn">containsText</span>(<span class="str">"Deploying"</span>));
-    <span class="kw">try</span> std.testing.<span class="fn">expect</span>(result.term.<span class="fn">hasAttribute</span>(<span class="num">0</span>, <span class="num">0</span>, .bold));
+    <span class="kw">try</span> std.testing.<span class="fn">expectEqual</span>(<span class="num">0</span>, result.status);
+    <span class="kw">try</span> std.testing.<span class="fn">expectEqualStrings</span>(<span class="str">"Deploying api to staging\n"</span>, result.stdout);
 }</pre>
           </div>
-          <p>The agent gets a truth signal for exactly the kind of output — colored, formatted, interactive — that it otherwise couldn't verify. Combined with <code>zig build test</code>, the write→verify→fix loop is fully closable without a human in it.</p>
+          <p>Prompts read plain lines from <code>stdin</code>, so commands that ask questions can be tested too. When what matters is how the screen looks, <a href="$site.page('docs/testing').link()">a virtual terminal</a> runs the real program.</p>
         </section>
 
-        <section id="adrs">
-          <h2>The decisions</h2>
-          <p>None of this is hype; each mechanism is a recorded architecture decision, linked here for depth:</p>
-          <div class="table-scroll">
-          <table class="ptable">
-            <thead><tr><th>ADR</th><th>Decision</th></tr></thead>
-            <tbody>
-              <tr><td class="name"><a href="https://github.com/ryanhair/zcli/blob/main/docs/adr/0001-arena-per-command-allocator.md" target="_blank" rel="noopener">0001</a></td><td class="desc">Arena-per-command allocator — AI-authored business logic is leak-free by construction.</td></tr>
-              <tr><td class="name"><a href="https://github.com/ryanhair/zcli/blob/main/docs/adr/0004-ai-context-is-a-projection-of-compiled-examples.md" target="_blank" rel="noopener">0004</a></td><td class="desc">AI context ships via <code>AGENTS.md</code>, sourced from CI-compiled canonical examples — drift-resistant by construction.</td></tr>
-              <tr><td class="name"><a href="https://github.com/ryanhair/zcli/blob/main/docs/adr/0008-agents-md-three-layer-context.md" target="_blank" rel="noopener">0008</a></td><td class="desc">A thin frozen <code>AGENTS.md</code> spine over a version-matched <code>zcli guide</code> — signatures never live in the frozen layer.</td></tr>
-            </tbody>
-          </table>
+        <section id="loop">
+          <h2>The loop</h2>
+          <p>Put together, adding a command takes an agent one pass:</p>
+          <div class="transcript">
+<span class="t-you">you:</span> add a "users create" command that takes a name and an --admin flag
+<span class="t-agent">agent:</span> <span class="t-cmd">zcli guide input</span>
+<span class="t-agent">agent:</span> <span class="t-cmd">zcli add command users create --description "Create a user"</span>
+Created src/commands/users/create.zig
+<span class="t-agent">agent:</span> <span class="t-mut">fills in Args, Options, and execute, and adds a test</span>
+<span class="t-agent">agent:</span> <span class="t-cmd">zig build test</span>
+<span class="t-agent">agent:</span> <span class="t-cmd">zig build run -- users create ada --admin</span>
+Created ada (admin)
           </div>
-          <p>The full set of AI-authoring decisions is <a href="https://github.com/ryanhair/zcli/tree/main/docs/adr" target="_blank" rel="noopener">ADRs 0001–0008</a>.</p>
           <div class="nextlinks">
-            <a href="$site.page('docs/cli').link()"><span class="k">→ the zcli cli</span><span class="t">The scaffolder the agent drives</span></a>
-            <a href="https://github.com/ryanhair/zcli/tree/main/examples" target="_blank" rel="noopener"><span class="k">→ examples</span><span class="t">The CI-compiled canonical CLIs</span></a>
+            <a href="$site.page('docs/cli').link()"><span class="k">→ the zcli command</span><span class="t">Everything it can do</span></a>
+            <a href="https://github.com/ryanhair/zcli/tree/main/examples" target="_blank" rel="noopener"><span class="k">→ examples</span><span class="t">Complete apps to learn from</span></a>
           </div>
         </section>
       </article>

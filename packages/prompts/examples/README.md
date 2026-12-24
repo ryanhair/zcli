@@ -38,7 +38,7 @@ zig build examples          # binaries land in zig-out/bin/prompts-<name>
   The examples map Esc to that.
 - **Theming.** Every prompt instance carries a `theme` (`ThemeContext`).
   `select.zig` overrides it with a custom accent colour; in a zcli command you'd
-  pass `context.theme` instead, which also carries the detected terminal
+  pass `ctx.theme` instead, which also carries the detected terminal
   capabilities (colour depth, `NO_COLOR`).
 - **Non-TTY fallback.** All prompts fall back to plain line-based input when
   stdin *or* stdout isn't a terminal, so the examples also work when piped

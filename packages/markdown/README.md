@@ -135,11 +135,11 @@ const fmt = md.formatterWithPalette(stdout, .true_color, custom_palette);
 try fmt.write("<error>Custom colors!</error>", .{});
 ```
 
-In a zcli command, prefer `context.markdown()` — it wires stdout, the detected
+In a zcli command, prefer `ctx.markdown()` — it wires stdout, the detected
 capability, and the app's palette for you:
 
 ```zig
-var fmt = context.markdown();
+var fmt = ctx.markdown();
 try fmt.write("<success>**{d}** tests passed</success>", .{count});
 ```
 

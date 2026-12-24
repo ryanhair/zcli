@@ -9,7 +9,7 @@ gracefully from true color down to plain text.
 
 - **Semantic roles**: style by meaning — `.success()`, `.command()`, `.err()` —
   and let the active palette decide what that looks like
-- **One theme, applied everywhere**: a zcli app declares `pub const zcli_theme`
+- **One theme, applied everywhere**: a zcli app declares `pub const theme` in `src/theme.zig`
   in its root file; help, prompts, and progress pick it up automatically
 - **Component tokens**: prompt cursor, selection highlight, spinner color —
   all reference palette roles by default, all individually overridable
@@ -34,13 +34,12 @@ See [`examples/README.md`](examples/README.md) for what each demonstrates.
 
 ## Theming a zcli app
 
-Declare a theme in your app's root source file (next to `main`), the same way
-`std_options` works:
+Declare a theme in `src/theme.zig`:
 
 ```zig
 const zcli = @import("zcli");
 
-pub const zcli_theme: zcli.Theme = .{
+pub const theme: zcli.theme.Theme = .{
     .palette = .{
         // Brand your CLI: command names in help, highlights, etc.
         .command = .{ .foreground = .{ .rgb = .{ .r = 255, .g = 179, .b = 71 } } },
@@ -51,15 +50,15 @@ pub const zcli_theme: zcli.Theme = .{
 
 That's the whole integration: `--help` renders command names in your color,
 and every semantic style in your commands resolves through your palette.
-Inside a command, the ready-to-use handle is `context.theme`:
+Inside a command, the ready-to-use handle is `ctx.theme`:
 
 ```zig
 const styled = zcli.theme.styled;
 
-pub fn execute(args: Args, options: Options, context: *Context) !void {
-    const out = context.stdout();
-    try styled("deploy complete").success().render(out, &context.theme);
-    try styled(args.host).value().render(out, &context.theme);
+pub fn execute(args: Args, options: Options, ctx: *zcli.Context) !void {
+    const out = ctx.stdout();
+    try styled("deploy complete").success().render(out, &ctx.theme);
+    try styled(args.host).value().render(out, &ctx.theme);
 }
 ```
 
@@ -87,7 +86,7 @@ attribute-only (bold) so it reads on any background.
 role reference (the default) or a literal style:
 
 ```zig
-pub const zcli_theme: zcli.Theme = .{
+pub const theme: zcli.theme.Theme = .{
     .palette = .{ .accent = .{ .foreground = .cyan } },
     .prompts = .{
         // Defaults shown: cursor/selected follow accent, marker follows
@@ -100,7 +99,7 @@ pub const zcli_theme: zcli.Theme = .{
 ### ThemeContext: what render paths consume
 
 `ThemeContext` pairs the theme with detected terminal capabilities. zcli
-builds it for you as `context.theme`; standalone users build their own:
+builds it for you as `ctx.theme`; standalone users build their own:
 
 ```zig
 const theme = @import("theme");

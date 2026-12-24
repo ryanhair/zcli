@@ -1,5 +1,7 @@
 # `add plugin` scaffolds a file into a convention-discovered `plugins_dir`
 
+> Replaced by [ADR-0041](0041-one-module-and-a-command-table.md).
+
 Status: accepted
 
 `zcli add plugin <name>` scaffolds a plugin *file* and does **not** mutate `build.zig` on the happy path. The framework already supports convention-based local-plugin discovery via `scanLocalPlugins` over a `plugins_dir` (single-file `plugins/<name>.zig` or multi-file `plugins/<name>/plugin.zig`), exactly parallel to command discovery over `commands_dir`. So `zcli init` will generate `build.zig` with `.plugins_dir = "src/plugins"` (harmless when the dir is absent — discovery returns empty), and `add plugin` simply drops `src/plugins/<name>.zig` plus a co-located test; it is auto-discovered on the next build. This keeps the plugin authoring model consistent with the command model (files-as-source, convention discovery) and eliminates the fragile `build.zig` array-mutation that an explicit-registration approach would require.

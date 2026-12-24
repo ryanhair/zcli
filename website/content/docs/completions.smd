@@ -1,75 +1,62 @@
 ---
 .title = "zcli — Completion authoring",
-.description = "Dynamic shell-completion hooks (ADR-0026): per-field .complete, the .file/.dir builtins, and the zcli.completion Request/Result contract used by the completions plugin's hidden __complete command.",
+.description = "Shell completion for zcli apps in bash, zsh, fish, and PowerShell: turning it on, installing it, and completing files, directories, and live values.",
 .date = @date("2026-07-14"),
 .author = "Ryan Hair",
 .layout = "guide.shtml",
 ---
 
-# Completion authoring
+# Shell completions
 
-The [`completions` plugin]($link.page('docs/shipping')) generates bash, zsh, fish, and PowerShell scripts straight from your registry — commands, subcommands, aliases, flags, and enum option values complete for free, no extra code. This guide is about the layer above that: **dynamic** completion, where a field's valid values only exist at runtime — a task ID, a hostname from your inventory, a branch name from the local repo.
-
-## The `.complete` hook
-
-Add `.complete` to a field's `meta` entry, on any arg or option, pointing at a function:
+Add `.completions` to the plugins in `build.zig`. `zcli init` does this for you:
 
 ```zig
-pub const Args = struct {
-    id: []const u8,
-};
+.plugins = &.{.completions},
+```
 
+Your app gains `myapp completions <bash|zsh|fish|powershell>`, which prints a script. Commands, options, and enum values complete with no further work.
+
+## Installing
+
+| Shell | Command |
+|---|---|
+| bash | `myapp completions bash > ~/.local/share/bash-completion/completions/myapp` |
+| zsh | `myapp completions zsh > ~/.zfunc/_myapp`, with `~/.zfunc` in `fpath` before `compinit` |
+| fish | `myapp completions fish > ~/.config/fish/completions/myapp.fish` |
+| PowerShell | add `myapp completions powershell \| Out-String \| Invoke-Expression` to `$PROFILE` |
+
+The bash location needs the `bash-completion` package. Without it, put `source <(myapp completions bash)` in `~/.bashrc`.
+
+The script holds no command data. It asks the app at each Tab, so it never has to be regenerated after an upgrade.
+
+## Files and directories
+
+```zig
+.output = .{ .description = "Where to write", .complete = .file },
+.config_dir = .{ .description = "Where to look", .complete = .dir },
+```
+
+## Live values
+
+`complete` can also be a function that returns candidates:
+
+```zig
 pub const meta = .{
-    .args = .{ .id = .{ .description = "Task ID", .complete = completeTaskId } },
+    .description = "Switch to a branch",
+    .args = .{ .branch = .{ .description = "Branch name", .complete = branches } },
 };
 
-fn completeTaskId(req: *zcli.completion.Request) !zcli.completion.Result {
-    const tasks = try loadTaskIds(req.allocator);
-    var candidates: std.ArrayList(zcli.completion.Candidate) = .empty;
-    for (tasks) |t| {
-        if (std.mem.startsWith(u8, t, req.partial)) {
-            try candidates.append(req.allocator, .{ .value = t });
-        }
-    }
-    return .{ .candidates = candidates.items };
+fn branches(ctx: *zcli.Context, partial: []const u8) ![]const zcli.Candidate {
+    _ = partial; // the framework filters by prefix
+    var runner = ctx.process();
+    const result = try runner.run(.{ .search_path = "git" }, .{
+        .args = &.{ "branch", "--format=%(refname:short)" },
+    });
+    var found: std.ArrayList(zcli.Candidate) = .empty;
+    var lines = std.mem.tokenizeScalar(u8, result.stdout.bytes(), '\n');
+    while (lines.next()) |line| try found.append(ctx.allocator, .{ .value = line, .description = "branch" });
+    return found.items;
 }
 ```
 
-Write the function directly — `.complete = completeTaskId`, not wrapped in any tag. The same field metadata block validation applies here as elsewhere: `.complete` is a recognized key alongside `description`, `validate`, and friends (see [Args & options]($link.page('docs/args-options'))).
-
-## `.file` and `.dir`: native builtins
-
-When a field's values are just "a path on disk," skip the hook entirely — declare the builtin and let the shell's own file/directory completion handle it, resolved once at script-generation time rather than round-tripping through your binary on every `<TAB>`:
-
-```zig
-pub const Options = struct {
-    out: []const u8 = "",
-};
-
-pub const meta = .{
-    .options = .{ .out = .{ .complete = .file } },
-};
-```
-
-`.dir` works the same way for directory-only fields. Because these resolve at generation time, they never reach `__complete` at runtime — there's no hook to write, and no per-keystroke process spawn.
-
-## The `zcli.completion` types
-
-A hook's signature is `fn (req: *zcli.completion.Request) anyerror!zcli.completion.Result` (aliased as `zcli.completion.Hook`). All four public types live in `zcli.completion`:
-
-- **`Request`** — the state of the command line at `<TAB>`: `allocator` (an arena, freed after the callback returns), `io`, `environ`, `partial` (the word being completed, possibly empty — offer only values with this prefix), and `args` (positional tokens already entered, options stripped, in order, excluding `partial`). It is deliberately **not** the full command `Context` — a hook reads inputs and returns candidates, and must not be able to write to stdout, because stdout is the byte stream the completion protocol travels on. Writing to it would corrupt what the shell parses back.
-- **`Candidate`** — one completion value: `value: []const u8` plus an optional `description: ?[]const u8` shown by zsh/fish beside the value (bash ignores it).
-- **`Result`** — a hook's return value: `candidates: []const Candidate` and a `directive: Directive`.
-- **`Directive`** — what the shell should do *in addition* to the returned candidates: `.default` (just the candidates), `.also_files` (also offer native file completion), `.also_dirs` (also offer native directory completion).
-
-## How it runs: the hidden `__complete` command
-
-Enabling the `completions` plugin adds a hidden `__complete` command alongside your real ones. The generated shell scripts call `app __complete <cword> -- <COMP_WORDS…>` at `<TAB>`; it resolves which command and field the cursor is on and, if that field declared a hook, runs it — printing a NUL-delimited stream the shell script parses back into candidates. `.file`/`.dir` builtins never reach this path, since the generators already wired native completion for them.
-
-A hook's errors never break the shell: a failing hook yields zero candidates rather than a broken completion. Set `ZCLI_COMPLETE_DEBUG=1` in your environment to surface hook errors on stderr while you're developing one.
-
-## Next
-
-- [Ship & distribute]($link.page('docs/shipping')) — enabling the `completions` plugin and installing the generated scripts
-- [Args & options]($link.page('docs/args-options')) — the rest of `meta.options`/`meta.args`
-- [Validation & constraints]($link.page('docs/validation')) — the other per-field hooks (`validate`, custom `parse` types)
+`partial` is what has been typed so far; use it to narrow an expensive query. The shell waits for this function, so keep it quick. If it fails, nothing is suggested. [Plugins]($link.page('docs/plugins')) aren't running at completion time, so don't call `ctx.plugin` here.

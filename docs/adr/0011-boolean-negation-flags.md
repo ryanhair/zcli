@@ -72,4 +72,4 @@ boolean flag an auto-generated `--no-<flag>` negation.**
 - `OptionDuplicate` existed in the error set and diagnostics all along but was never
   emitted; it is now wired up for booleans.
 
-Documented in `docs/COMMANDS.md` and `docs/DESIGN.md`.
+Documented in `zcli guide input`.

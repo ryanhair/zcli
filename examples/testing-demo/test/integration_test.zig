@@ -46,7 +46,7 @@ test "an unrecognized flag is reported misuse (exit code 2)" {
 
     // See DESIGN.md's exit-code table: 2 is reserved for CLI misuse (unknown
     // options, bad values, missing arguments), distinct from 1 (a command's own
-    // `context.fail()`) and 3 (command not found).
+    // `ctx.fail()`) and 3 (command not found).
     try testing.expectExitCode(result, 2);
 }
 

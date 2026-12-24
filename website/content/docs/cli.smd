@@ -1,6 +1,6 @@
 ---
 .title = "zcli — The zcli CLI",
-.description = "The meta-CLI reference: init, add, rm, mv, tree, dev, guide, release, gh, and upgrade — the scaffolding and workflow tool for zcli projects, itself built on zcli.",
+.description = "The zcli command: init, add command, dev, guide, release, gh add workflow, completions, and upgrade.",
 .date = @date("2026-07-12"),
 .author = "Ryan Hair",
 .layout = "guide.shtml",
@@ -8,122 +8,81 @@
 
 # The zcli CLI
 
-The meta-CLI you [install]($link.page('install')) with `curl | sh` scaffolds projects, restructures commands, watches builds, and cuts releases. It is itself a zcli app — every command below is a file in its own `commands/` directory, running on the framework's own help, completions, "did you mean?", and self-upgrade plugins. It's a build-time tool: your finished CLI never depends on it.
-
-```
-zcli
-├── init         scaffold a new project
-├── add          command · group · arg · option · plugin
-├── rm           command · arg · option
-├── mv           move/rename a command
-├── tree         show the command tree (no build needed)
-├── dev          watch, rebuild, optionally re-run
-├── guide        version-matched reference, by topic
-├── release      version-bump, tag, and push a release
-├── gh           add workflow ci · release — GitHub Actions scaffolds
-└── upgrade      self-update from GitHub releases
-```
+The `zcli` command creates apps, adds commands, rebuilds as you work, and makes releases. [Install it]($link.page('install')) with one line. It is a zcli app itself, and your own app never depends on it.
 
 ## zcli init
 
-```sh
-zcli init myapp --description "My awesome CLI"
-zcli init .    # initialize the current directory
+```
+$ zcli init myapp
+Created myapp/
+  build.zig
+  build.zig.zon
+  src/commands/hello.zig
+  .gitignore
+  AGENTS.md
+
+Next:
+  cd myapp
+  zig build run -- hello World
 ```
 
-Scaffolds a complete project — `build.zig.zon`, a `build.zig` wired with [`zcli.generate`]($link.page('docs/build')), `src/main.zig`, a README, an example command — then **verifies its own output**: it fetches dependencies and runs `zig build`, so the first command you type runs *your CLI*, not the compiler. It also initializes a git repository with a Zig `.gitignore` and an initial commit (skipped when git is absent or you're already inside a work tree).
+The new app uses the zcli release that matches the command. To work against a local copy of zcli, pass `--zcli <path>` or set `ZCLI_PATH`.
 
-On a TTY, init is a short wizard — every step has a sensible default:
-
-1. **Description** — one line that anchors every `--help` render.
-2. **CLI shape** — `multi` (subcommands, git style — the default) or `single` (the app itself is the command, rg style; see [single-command CLIs]($link.page('docs/commands').unsafeRef('single-command-clis'))). Asked up front because restructuring between shapes later is annoying.
-3. **Plugins** — multi-select of the built-ins (help, version, and not-found are preselected). Selecting `github_upgrade` gets a follow-up prompt for the `OWNER/REPO` it pulls releases from — defaulted from your git remote when running `zcli init .` in an existing repo — no `TODO:` placeholders in generated code.
-4. **GitHub Actions** — optionally scaffold the `ci` and/or `release` workflows (release is preselected when `github_upgrade` was chosen — it completes the self-update loop).
-5. **Summary + confirm** — one block showing every decision before anything touches disk.
-
-Every prompt has a flag, so agents and scripts get the identical surface:
+## zcli add command
 
 ```
-zcli init <name|.>
-  --description <text>        --app-version <semver>
-  --template <multi|single>   --plugins <list|none>
-  --upgrade-repo <owner/repo> (github_upgrade config)
-  --no-git                    --github <ci,release|none>
-  --no-build                  --yes / --defaults
-  --dry-run                   (print the plan, write nothing)
+$ zcli add command users create --description "Create a user"
+Created src/commands/users/create.zig
 ```
 
-Any flag answers its prompt; `--defaults` answers every remaining prompt with its default (implied when stdin isn't a TTY); `--yes` additionally skips the confirm; `--dry-run` prints the summary and file list and exits without writing.
-
-Every scaffold also includes an `AGENTS.md` with a marker-delimited zcli section pointing coding agents at `zcli guide` — re-running `init` refreshes just that section, never clobbering the rest of the file. See [AI agents]($link.page('ai')).
-
-## zcli add / rm / mv
-
-Structure changes are mechanical edits — these commands splice command files via an AST engine that keeps struct fields, `meta` entries, and argument ordering in sync, and **preserves your hand-written `execute` body**.
-
-```sh
-zcli add command users/create -d "Create a user"   # wizard when run bare on a TTY
-zcli add group users -d "Manage users"             # a directory + index.zig
-zcli add arg users/create name --type []const u8   # positional, spliced into Args
-zcli add option users/create admin --type bool --default false --short a
-zcli add plugin timing                             # skeleton in src/plugins/
-
-zcli rm option users/create admin                  # one or more names, atomic
-zcli rm arg users/create name
-zcli rm command users/create                       # removes file, tidies empty dirs
-
-zcli mv users/create people/new                    # move/rename, creates/tidies groups
-```
-
-Details worth knowing:
-
-- `add arg` — `--multiple` makes a variadic (last position only), `--nullable` an optional, `--before`/`--after` control placement; ordering rules (required → optional → variadic) are validated on every edit.
-- `add option` — omit `--default` on a non-nullable scalar to create a [required option]($link.page('docs/args-options')); `--multiple` builds an array option; `--short` claims a one-letter flag.
-- `rm arg`/`rm option` — take several names and apply all-or-nothing; a typo rejects the whole batch rather than half-editing a file.
-
-## zcli tree
-
-```sh
-zcli tree                  # the discovered hierarchy, with descriptions
-zcli tree --show-options   # plus each command's args & options signature
-```
-
-Reads command structure straight from source (`std.zig.Ast`) — no build required — using the same discovery rules as the framework itself. The output is ANSI-free on purpose: it's the read-back format agents and scripts consume.
+Give one word per level. The file has a `meta`, an empty `Args` and `Options`, and an `execute` to fill in. Writing the file by hand works just as well.
 
 ## zcli dev
 
-```sh
-zcli dev                          # watch src/, rebuild on change
-zcli dev -- ./zig-out/bin/myapp serve   # …and (re)run this after each build
+```
+$ zcli dev
+$ zcli dev -- hello World
 ```
 
-Native file watching (FSEvents/kqueue/inotify) with an ~80 ms debounce to coalesce editor bursts. With `-- <cmd>`, the spawned process is killed and restarted after each successful rebuild; status lines go to stderr so redirecting stdout stays clean.
+Rebuilds whenever something in `src/`, `build.zig`, or `build.zig.zon` changes. With a command after `--`, it runs your app with those arguments after each successful build. On Windows only `src/` is watched, so restart it after editing the build files.
 
 ## zcli guide
 
-```sh
-zcli guide            # list topics
-zcli guide structure  # a worked example for one topic
-zcli guide input      # literal repeatable values and explicit stdin
-zcli guide failures   # invocation outcomes and application exit policy
+```
+$ zcli guide
+$ zcli guide input
 ```
 
-A version-matched reference: the content ships inside the binary and matches the zcli you're compiling against, so it can't drift the way training data or old blog posts do. Topics: `structure`, `sharing`, `storage`, `arena`, `output`, `prompts`, `ui`, `http`, `secrets`, `plugins`, `testing`.
+A short reference for writing apps, built into the command so that it always matches your version. The topics are `structure`, `input`, `output`, `failures`, `prompts`, `ui`, `storage`, `http`, `secrets`, `plugins`, `release`, and `testing`. It is written for people and [coding agents]($link.page('ai')) alike.
 
-## zcli release & zcli gh
+## zcli release
 
-The release workflow lives in the meta-CLI too — versioning, tagging, CI scaffolding:
-
-```sh
-zcli gh add workflow ci        # once: build + test on every push/PR
-zcli gh add workflow release   # once: scaffold .github/workflows/release.yml
-zcli release patch             # bump, test, tag, push — CI builds & publishes
+```
+$ zcli release minor
 ```
 
-(`zcli init` can scaffold both workflows up front — the extras step, or `--github ci,release`.)
+Bumps the version in `build.zig.zon`, tags it, and pushes. Give it `major`, `minor`, `patch`, or an exact version.
 
-Full walkthrough, including binary signing and self-upgrade for your users: [Ship & distribute]($link.page('docs/shipping')).
+| Option | Effect |
+|---|---|
+| `--dry-run` | check everything and show the plan |
+| `--message`, `-m` | release notes; without this an editor opens |
+| `--branch` | the branch to release from; `main` by default |
+| `--sign` | sign the tag with GPG |
+| `--no-tests` | don't run `zig build test` first |
+| `--no-checks` | don't require a clean tree on the release branch |
+| `--no-push` | leave the commit and tag local |
 
-## zcli upgrade
+See [Ship & distribute]($link.page('docs/shipping')) for the rest of the process.
 
-The meta-CLI updates itself from GitHub releases — `zcli upgrade` (or `--check`), with minisign-verified artifacts. Your own CLI can offer the same command by enabling the `github_upgrade` plugin.
+## zcli gh add workflow
+
+`zcli gh add workflow ci` writes a GitHub Actions workflow that builds and tests every push. `zcli gh add workflow release` writes one that publishes binaries for every release.
+
+## zcli completions, zcli upgrade
+
+`zcli completions <shell>` prints a [completion script]($link.page('docs/completions')). `zcli upgrade` installs the newest release after checking its signature; `zcli upgrade --check` only reports it.
+
+## Your own subcommands
+
+An executable called `zcli-foo` on your `PATH` runs as `zcli foo`.

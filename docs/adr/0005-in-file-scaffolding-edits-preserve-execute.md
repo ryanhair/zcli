@@ -1,5 +1,7 @@
 # Arg/option authoring: one flag-based interface, spliced in-file
 
+> Replaced by [ADR-0041](0041-one-module-and-a-command-table.md).
+
 Status: accepted
 
 There is exactly one way to describe an arg or option to the `zcli` CLI: a **positional name plus typed flags** — `--type` (element type), `--multiple`, `--nullable`, and, for options, `--default` and `--short`, plus `--description`/`-d`. `type`, `multiple`, and `nullable` stay **decomposed into separate flags** (not encoded into a Zig-type string like `?[]u32`), consistent with the existing deliberate `ArgSpec`/`OptSpec` model. Args and options are added and removed exclusively through the `add option`/`add arg`/`rm option`/`rm arg` verbs; `add command` scaffolds only the command *shell* (path + `-d` description + stubbed `execute` + co-located test) and no longer accepts args/options inline. The prior JSON-blob bulk form (`add command --arg '{…}' --option '{…}'`) is **removed** — flag-based single-item authoring is preferred over blocks of JSON.

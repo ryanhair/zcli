@@ -16,7 +16,7 @@ pub const Status = enum {
     }
 
     /// Wrap `text` in this status's semantic color. Render with
-    /// `.render(writer, &context.theme)` so it adapts to terminal capability.
+    /// `.render(writer, &ctx.theme)` so it adapts to terminal capability.
     pub fn themed(self: Status, text: []const u8) theme.Styled([]const u8) {
         return switch (self) {
             .todo => theme.styled(text).muted(),

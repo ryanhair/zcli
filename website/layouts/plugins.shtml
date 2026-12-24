@@ -31,6 +31,7 @@
   .ptable td { padding: 13px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
   .ptable td.name { font-family: var(--mono); color: var(--accent); white-space: nowrap; }
   .ptable td.desc { color: var(--muted); }
+  .ptable td.desc a { color: var(--accent); }
   .ptable .badge { font-family: var(--mono); font-size: 11px; padding: 3px 9px; border-radius: 999px; }
   .ptable .badge.on { background: rgba(87,201,122,0.12); color: var(--green); }
   .ptable .badge.opt { background: rgba(146,152,164,0.1); color: var(--muted); }
@@ -60,261 +61,195 @@
       <nav class="toc" aria-label="On this page">
         <p class="toc-label">Plugins</p>
         <a href="#intro">Overview</a>
-        <a href="#builtin">Built-in defaults</a>
-        <a href="#enable">Enabling plugins</a>
-        <a href="#discover">Auto-discovery</a>
-        <a href="#config">Build-time config</a>
+        <a href="#builtin">Included plugins</a>
+        <a href="#enable">Adding plugins</a>
+        <a href="#config">Settings</a>
         <p class="toc-label">Writing plugins</p>
         <a href="#write">Anatomy</a>
-        <a href="#hooks">Lifecycle hooks</a>
-        <a href="#data">Context data</a>
-        <a href="#command-config">Command config</a>
-        <a href="#commands">Plugin commands</a>
+        <a href="#data">Using one in a command</a>
+        <a href="#hooks">Hooks</a>
+        <a href="#commands">Adding commands</a>
+        <a href="#package">Sharing as a package</a>
       </nav>
 
       <article class="doc">
         <section id="intro">
           <h1>Plugins</h1>
-          <p class="sub">Plugins are how zcli stays batteries-included without baking everything into the core. They add global options, lifecycle hooks, and even their own commands — all resolved at build time, so there's no runtime registration cost.</p>
-          <div class="callout"><b>Where they run</b> Plugins are wired in <code>build.zig</code> via <code>zcli.generate</code>. The generator imports each one and folds it into the command registry at compile time.</div>
+          <p class="sub">A plugin adds what commands share: global options, state, hooks around every command, or commands of its own. The set is fixed at build time, so nothing is discovered or loaded when the app starts.</p>
+          <p>Help, <code>--version</code>, "did you mean?", <code>--explain</code>, and <code>--schema</code> aren't plugins. Every app has them.</p>
         </section>
 
         <section id="builtin">
-          <h2>Built-in defaults</h2>
-          <p>zcli ships eight plugins. A project scaffolded with <code>zcli init</code> turns on the first three by default; the rest you toggle on in init's plugin picker (or add later in <code>build.zig</code>) when you need them.</p>
+          <h2>Included plugins</h2>
           <div class="table-scroll">
           <table class="ptable">
-            <thead><tr><th>Plugin</th><th>Provides</th><th>Default</th></tr></thead>
+            <thead><tr><th>Plugin</th><th>Provides</th></tr></thead>
             <tbody>
-              <tr><td class="name">zcli_help</td><td class="desc"><code>--help</code> / <code>-h</code>, auto-generated help text</td><td><span class="badge on">default</span></td></tr>
-              <tr><td class="name">zcli_version</td><td class="desc"><code>--version</code> / <code>-V</code></td><td><span class="badge on">default</span></td></tr>
-              <tr><td class="name">zcli_not_found</td><td class="desc">"Did you mean?" suggestions for typos</td><td><span class="badge on">default</span></td></tr>
-              <tr><td class="name">zcli_completions</td><td class="desc">Generate & install completions for bash, zsh, fish, PowerShell</td><td><span class="badge opt">optional</span></td></tr>
-              <tr><td class="name">zcli_config</td><td class="desc">Transparent config loading — JSON, TOML, YAML, per-command scoping</td><td><span class="badge opt">optional</span></td></tr>
-              <tr><td class="name">zcli_secrets</td><td class="desc">OS-keychain credential storage — macOS Keychain, Linux Secret Service, Windows Credential Manager</td><td><span class="badge opt">optional</span></td></tr>
-              <tr><td class="name">zcli_github_upgrade</td><td class="desc"><code>upgrade</code> command via GitHub releases</td><td><span class="badge opt">optional</span></td></tr>
-              <tr><td class="name">zcli_docs</td><td class="desc"><code>zig build docs</code> step — markdown, man pages, HTML from command metadata; build-only, nothing in the binary</td><td><span class="badge opt">optional</span></td></tr>
+              <tr><td class="name">.completions</td><td class="desc">a <code>completions</code> command for bash, zsh, fish, and PowerShell. <code>zcli init</code> turns it on. <a href="$site.page('docs/completions').link()">Shell completions</a></td></tr>
+              <tr><td class="name">.config</td><td class="desc">option defaults from a JSON file, and a <code>--config</code> option. <a href="$site.page('docs/config').link()">Config files</a></td></tr>
+              <tr><td class="name">.secrets</td><td class="desc">credentials in the operating system's secure store. <a href="$site.page('docs/secrets').link()">Secrets</a></td></tr>
+              <tr><td class="name">zcli_upgrade</td><td class="desc">an <code>upgrade</code> command that installs GitHub releases. It needs <a href="#config">settings</a>. <a href="$site.page('docs/shipping').link()">Ship &amp; distribute</a></td></tr>
             </tbody>
           </table>
           </div>
         </section>
 
         <section id="enable">
-          <h2>Enabling plugins</h2>
-          <p>There are three ways to register plugins — and they combine, so you can mix them in one project.</p>
-          <div class="two" style="grid-template-columns:1fr 1fr 1fr;">
+          <h2>Adding plugins</h2>
+          <div class="two">
             <div class="opt">
-              <span class="tag">shortcut</span>
-              <h3>zcli.builtin()</h3>
-              <p>Enable a shipped plugin by tag — <code>zcli.builtin(.help, .{})</code>. No name or path to spell out.</p>
+              <span class="tag">your own</span>
+              <h3>src/plugins/*.zig</h3>
+              <p>Every file here is a plugin and is added automatically. Start a helper's name with <code>_</code>.</p>
             </div>
             <div class="opt">
-              <span class="tag">handrolled</span>
-              <h3>.{ .name, .path }</h3>
-              <p>Point at any plugin by name and path — for dependency plugins or ones outside the discovery folder.</p>
-            </div>
-            <div class="opt">
-              <span class="tag">auto-discovery</span>
-              <h3>.plugins_dir</h3>
-              <p>Point at a folder and zcli scans it for your own plugins — no per-plugin entry to maintain.</p>
+              <span class="tag">included or packaged</span>
+              <h3>build.zig</h3>
+              <p>List the plugins that come with zcli, and those from other packages.</p>
             </div>
           </div>
           <div class="code">
-            <div class="code-head"><span class="fname">build.zig — all three together</span><span class="lang">zig</span></div>
-<pre><span class="kw">const</span> cmd_registry = <span class="kw">try</span> zcli.<span class="fn">generate</span>(b, exe, zcli_dep, .{
-    .commands_dir = <span class="str">"src/commands"</span>,
-
-    <span class="cm">// Auto-discover everything in your own plugins folder</span>
-    .plugins_dir = <span class="str">"src/plugins"</span>,
-
-    .plugins = &.{
-        <span class="cm">// Shipped plugins via the builtin() shortcut</span>
-        zcli.<span class="fn">builtin</span>(.help, .{}),
-        zcli.<span class="fn">builtin</span>(.version, .{}),
-        zcli.<span class="fn">builtin</span>(.not_found, .{}),
-
-        <span class="cm">// A handrolled entry, by name + path</span>
-        .{ .name = <span class="str">"my_plugin"</span>, .path = <span class="str">"src/plugins/my_plugin"</span> },
-    },
-
-    .app_name = <span class="str">"myapp"</span>,
-    .app_description = <span class="str">"My CLI application"</span>,
+            <div class="code-head"><span class="fname">build.zig</span><span class="lang">zig</span></div>
+<pre>_ = zcli.<span class="fn">app</span>(b, .{
+    .name = <span class="str">"myapp"</span>,
+    .plugins = &amp;.{ .completions, .config, .secrets, .{ .package = <span class="str">"greet_plugin"</span> } },
 });</pre>
           </div>
-          <div class="callout"><b>Note</b> <code>.plugins</code> is optional — omit it entirely and rely on <code>.plugins_dir</code>, or use only the list. Auto-discovered and listed plugins merge into one registry. The eight shipped plugins map to tags <code>.help · .version · .not_found · .completions · .config · .secrets · .github_upgrade · .docs</code>.</div>
-        </section>
-
-        <section id="discover">
-          <h2>Auto-discovery rules</h2>
-          <p>When you set <code>.plugins_dir</code>, zcli scans that folder (much like it scans <code>commands/</code>) and registers what it finds:</p>
-          <ul>
-            <li><b>Single-file plugin</b> — any <code>name.zig</code> directly in the folder becomes a plugin named <code>name</code>.</li>
-            <li><b>Multi-file plugin</b> — a subfolder containing a <code>plugin.zig</code> entry point becomes a plugin named after the folder.</li>
-            <li>Hidden entries (dot-prefixed) and folders without a <code>plugin.zig</code> are skipped.</li>
-          </ul>
-          <div class="code">
-            <div class="code-head"><span class="fname">src/plugins/</span><span class="lang">tree</span></div>
-<pre style="color:var(--muted);font-family:var(--mono);font-size:13px;line-height:1.9;">src/plugins/
-├── auth.zig            <span style="color:var(--accent);">→ plugin "auth"  (single file)</span>
-└── metrics/
-    └── plugin.zig      <span style="color:var(--accent);">→ plugin "metrics" (multi-file)</span></pre>
-          </div>
+          <p>Plugins start in list order, those from <code>src/plugins/</code> last, and stop in reverse.</p>
         </section>
 
         <section id="config">
-          <h2>Build-time configuration</h2>
-          <p>Some plugins take settings. Pass them as the second argument to <code>zcli.builtin</code> — plugins that need none just take <code>.{}</code>. This is how <code>github_upgrade</code> learns which repo to check.</p>
+          <h2>Settings</h2>
+          <p>A plugin that needs settings gets them in a file of its own, which holds one declaration:</p>
           <div class="code">
-            <div class="code-head"><span class="fname">build.zig</span><span class="lang">zig</span></div>
-<pre>.plugins = &.{
-    zcli.<span class="fn">builtin</span>(.help, .{}),
-    zcli.<span class="fn">builtin</span>(.github_upgrade, .{
-        .repo = <span class="str">"ryanhair/zcli"</span>,
-        .command_name = <span class="str">"upgrade"</span>,
-        <span class="cm">// required — pin a minisign key, or opt out with .checksum_only</span>
-        .verification = .{ .minisign = <span class="str">"RWT…"</span> },
-    }),
-},</pre>
+            <div class="code-head"><span class="fname">src/plugins/upgrade.zig</span><span class="lang">zig</span></div>
+<pre><span class="kw">pub</span> <span class="kw">const</span> plugin = <span class="at">@import</span>(<span class="str">"zcli_upgrade"</span>).<span class="fn">with</span>(.{
+    .repo = <span class="str">"me/myapp"</span>,
+    .verification = .checksum_only,
+    .notify = <span class="num">true</span>,
+});</pre>
           </div>
-          <p>The generator introspects that config struct at comptime and folds it into the generated registry — fully compile-time, no runtime string building. Handrolled <code>.{ .name, .path }</code> entries can still pass an <code>.init</code> string for the same effect.</p>
-          <p>One extra requirement for <code>github_upgrade</code>: its <code>upgrade</code> command renders progress as live spinners on zcli's ui engine, so your root source file must declare the two terminal-restoring crash hooks — <code>pub const panic = zcli.ui.panic;</code> and <code>pub const debug = zcli.ui.debug;</code> — both enforced at compile time (segfaults are routed through <code>root.debug.handleSegfault</code>, not <code>root.panic</code>). Projects scaffolded by <code>zcli init</code> already declare whatever their pinned zcli requires. See <a href="$site.page('docs/shipping').link()">Shipping</a> for the full upgrade flow.</p>
+          <p><code>zcli_upgrade</code> can be imported in every app. For one from another package, list it in <code>build.zig</code> as <code>.{ .import = "name" }</code>, which makes it importable without adding it.</p>
         </section>
 
         <!-- ===== WRITING PLUGINS ===== -->
         <section id="write">
           <h2>Writing a plugin</h2>
-          <p>A plugin is a Zig file that exports a <code>plugin_id</code> plus any of the optional hooks, options, context data, or commands. Start with the smallest useful shape:</p>
+          <p>The file <em>is</em> the plugin's state. Its fields are whatever you want to keep for the length of one run, and <code>init</code> creates it. <code>Options</code> are accepted by every command and take the same metadata as <a href="$site.page('docs/args-options').link()">a command's options</a>.</p>
           <div class="code">
             <div class="code-head"><span class="fname">src/plugins/timing.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">const</span> zcli = <span class="at">@import</span>(<span class="str">"zcli"</span>);
+<pre><span class="kw">const</span> std = <span class="at">@import</span>(<span class="str">"std"</span>);
+<span class="kw">const</span> zcli = <span class="at">@import</span>(<span class="str">"zcli"</span>);
+<span class="kw">const</span> Timing = <span class="at">@This</span>();
 
-<span class="kw">pub const</span> plugin_id = <span class="str">"timing"</span>;
+enabled: <span class="fn">bool</span>,
+started: std.Io.Timestamp,
 
-<span class="cm">// Per-run state, reachable later via context.plugins.timing</span>
-<span class="kw">pub const</span> ContextData = <span class="kw">struct</span> {
-    started_ns: <span class="fn">i128</span> = <span class="num">0</span>,
+<span class="kw">pub</span> <span class="kw">const</span> meta = .{
+    .name = <span class="str">"timing"</span>,
+    .options = .{ .time = .{ .short = <span class="str">'t'</span>, .description = <span class="str">"Print how long the command took"</span> } },
 };
+<span class="kw">pub</span> <span class="kw">const</span> Options = <span class="kw">struct</span> { time: <span class="fn">bool</span> = <span class="num">false</span> };
 
-<span class="cm">// A global option this plugin contributes: --time / -t</span>
-<span class="kw">pub const</span> global_options = [_]zcli.GlobalOption{
-    zcli.<span class="fn">option</span>(<span class="str">"time"</span>, <span class="fn">bool</span>, .{ .short = <span class="str">'t'</span>, .default = <span class="num">false</span> }),
-};</pre>
+<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">init</span>(options: Options, ctx: *zcli.Context) !Timing {
+    <span class="kw">return</span> .{ .enabled = options.time, .started = .<span class="fn">now</span>(ctx.io, .awake) };
+}
+
+<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">after</span>(self: *Timing, ctx: *zcli.Context, succeeded: <span class="fn">bool</span>) !<span class="kw">void</span> {
+    _ = succeeded;
+    <span class="kw">if</span> (!self.enabled) <span class="kw">return</span>;
+    <span class="kw">const</span> elapsed = self.started.<span class="fn">durationTo</span>(.<span class="fn">now</span>(ctx.io, .awake));
+    <span class="kw">try</span> ctx.<span class="fn">stderr</span>().<span class="fn">print</span>(<span class="str">"took {d} ms\n"</span>, .{elapsed.<span class="fn">toMilliseconds</span>()});
+}</pre>
           </div>
-          <p>For a multi-file plugin, put that entry point at <code>src/plugins/timing/plugin.zig</code> and split helpers into sibling files.</p>
-          <p>A project-local plugin discovered through <code>.plugins_dir</code> can import any <code>shared_modules</code> declared in <code>zcli.generate</code>, exactly as a command can. Dependency-provided plugins declare their own imports. See <a href="$site.page('docs/build').link()">Build integration</a>.</p>
+          <p>That is the whole plugin. <code>myapp build --time</code> now works, and <code>--time</code> is listed in every command's help. A plugin without <code>Options</code> has <code>init(ctx)</code>.</p>
+        </section>
+
+        <section id="data">
+          <h2>Using one in a command</h2>
+          <p>Name the plugins a command depends on in <code>uses</code>, and reach their state with <code>ctx.plugin</code>:</p>
+          <div class="code">
+            <div class="code-head"><span class="fname">src/commands/build.zig</span><span class="lang">zig</span></div>
+<pre><span class="kw">const</span> zcli = <span class="at">@import</span>(<span class="str">"zcli"</span>);
+<span class="kw">const</span> Timing = <span class="at">@import</span>(<span class="str">"../plugins/timing.zig"</span>);
+
+<span class="kw">pub</span> <span class="kw">const</span> meta = .{ .description = <span class="str">"Build the project"</span> };
+<span class="kw">pub</span> <span class="kw">const</span> uses = .{Timing};
+<span class="kw">pub</span> <span class="kw">const</span> Args = <span class="kw">struct</span> {};
+<span class="kw">pub</span> <span class="kw">const</span> Options = <span class="kw">struct</span> {};
+
+<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">execute</span>(_: Args, _: Options, ctx: *zcli.Context) !<span class="kw">void</span> {
+    <span class="kw">if</span> (ctx.<span class="fn">plugin</span>(Timing).enabled) <span class="kw">try</span> ctx.<span class="fn">stderr</span>().<span class="fn">writeAll</span>(<span class="str">"timing this run\n"</span>);
+}</pre>
+          </div>
+          <p>It is an ordinary pointer to an ordinary struct, so call its methods too. If the app doesn't include a plugin that a command uses, the build fails and names both. <code>uses</code> is also how <a href="$site.page('docs/testing').link()">a test of that command</a> knows which plugins to start.</p>
         </section>
 
         <section id="hooks">
-          <h2>Lifecycle hooks</h2>
-          <p>Implement only the hooks you need. Plugin hooks take <code>context: anytype</code> (a plugin is compiled <em>into</em> the registry, so it can't name the concrete <code>Context</code> type your commands import). They run around command execution:</p>
+          <h2>Hooks</h2>
+          <p>All are optional. They run in this order:</p>
           <div class="table-scroll">
           <table class="hooks">
             <tbody>
-              <tr><td class="h">onStartup</td><td class="d">Runs before global parsing. Capture lightweight state; defer operational setup to prepare.</td></tr>
-              <tr><td class="h">preParse</td><td class="d">Runs before argument parsing; can rewrite the raw argv.</td></tr>
-              <tr><td class="h">transformArgs</td><td class="d">Runs after <code>preParse</code>; can rewrite or short-circuit the raw argv before parsing.</td></tr>
-              <tr><td class="h">handleGlobalOption</td><td class="d">Called for each global option your plugin declared; stash the value in your context data.</td></tr>
-              <tr><td class="h">postParse</td><td class="d">Inspects or replaces routed raw positionals before typed command parsing.</td></tr>
-              <tr><td class="h">applyConfigDefaults</td><td class="d">Fills option fields from a lower-precedence source (e.g. a config file), after CLI + env parsing but before required/dependency validation.</td></tr>
-              <tr><td class="h">handleInformation</td><td class="d">Handles help-like requests before config and validation. Return <code>.complete</code> after successful informational output, otherwise <code>.proceed</code>.</td></tr>
-              <tr><td class="h">loadConfig</td><td class="d">Loads input configuration before resolved-value validation.</td></tr>
-              <tr><td class="h">prepare</td><td class="d">Runs operational setup after validation. Return an error to stop before the command runs.</td></tr>
-              <tr><td class="h">onFinish</td><td class="d">Runs at invocation completion, including setup failures, with a <code>success: bool</code> outcome.</td></tr>
-              <tr><td class="h">describeFailure</td><td class="d">Adds an explanation without suppressing failure status.</td></tr>
-              <tr><td class="h">renderFailure</td><td class="d">Returns whether this plugin rendered the failure. Rendering does not make the invocation successful.</td></tr>
+              <tr><td class="h">init(options, ctx)</td><td class="d">Before the command's input has been checked. A mistake in it means the command won't run, so open connections later, when first asked for.</td></tr>
+              <tr><td class="h">resolve(self, ctx, command, field)</td><td class="d">Supply a value for an option that the command line and environment left unset. This is how the config plugin works.</td></tr>
+              <tr><td class="h">before(self, ctx, command)</td><td class="d">After the input is known to be valid. An error stops the command.</td></tr>
+              <tr><td class="h">after(self, ctx, succeeded)</td><td class="d">When the command is done, whether or not it worked.</td></tr>
+              <tr><td class="h">deinit(self)</td><td class="d">Release what isn't memory.</td></tr>
             </tbody>
           </table>
           </div>
           <div class="code">
-            <div class="code-head"><span class="fname">timing.zig — hooks</span><span class="lang">zig</span></div>
-<pre><span class="kw">pub fn</span> <span class="fn">handleGlobalOption</span>(context: <span class="kw">anytype</span>, name: []<span class="kw">const</span> <span class="fn">u8</span>, value: <span class="kw">anytype</span>) !<span class="kw">void</span> {
-    <span class="kw">if</span> (std.mem.<span class="fn">eql</span>(<span class="fn">u8</span>, name, <span class="str">"time"</span>) <span class="kw">and</span> value) {
-        context.plugins.timing.started_ns = std.time.<span class="fn">nanoTimestamp</span>();
-    }
-}
-
-<span class="kw">pub fn</span> <span class="fn">prepare</span>(context: <span class="kw">anytype</span>) !<span class="kw">void</span> {
-    _ = context;
-    <span class="cm">// Inputs are valid. Acquire operational resources here if needed.</span>
-}
-
-<span class="kw">pub fn</span> <span class="fn">onFinish</span>(context: <span class="kw">anytype</span>, success: <span class="fn">bool</span>) !<span class="kw">void</span> {
-    _ = success;
-    <span class="kw">const</span> start = context.plugins.timing.started_ns;
-    <span class="kw">if</span> (start != <span class="num">0</span>) {
-        <span class="kw">const</span> ms = <span class="at">@divTrunc</span>(std.time.<span class="fn">nanoTimestamp</span>() - start, <span class="num">1_000_000</span>);
-        <span class="kw">try</span> context.<span class="fn">stderr</span>().<span class="fn">print</span>(<span class="str">"⏱  {d}ms\n"</span>, .{ms});
-    }
-}
-
-<span class="kw">pub fn</span> <span class="fn">describeFailure</span>(context: <span class="kw">anytype</span>, failure: zcli.Failure) !?zcli.failure.Description {
-    _ = context; _ = failure;
-    <span class="kw">return</span> <span class="num">null</span>; <span class="cm">// no additional description</span>
+            <div class="code-head"><span class="fname">src/plugins/defaults.zig</span><span class="lang">zig</span></div>
+<pre><span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">resolve</span>(_: *Defaults, _: *zcli.Context, _: *<span class="kw">const</span> zcli.Command, field: *<span class="kw">const</span> zcli.Field) !?zcli.Resolved {
+    <span class="kw">if</span> (!std.mem.<span class="fn">eql</span>(<span class="fn">u8</span>, field.long, <span class="str">"region"</span>)) <span class="kw">return</span> <span class="num">null</span>;
+    <span class="kw">return</span> .{ .values = &amp;.{<span class="str">"eu-west"</span>}, .origin = <span class="str">"team defaults"</span> };
 }</pre>
           </div>
-        </section>
-
-        <section id="data">
-          <h2>Reading plugin data from a command</h2>
-          <p>Anything a plugin stores in its <code>ContextData</code> is namespaced under <code>context.plugins.{plugin_id}</code> and fully typed — a command can read it directly. Because <code>plugin_id</code> becomes that field name verbatim, it must be a valid Zig identifier (lowercase <code>snake_case</code>); declaring <code>ContextData</code> without a <code>plugin_id</code>, or using an invalid one like <code>"my-plugin"</code>, is a compile-time error that names the fix.</p>
-          <div class="code">
-            <div class="code-head"><span class="fname">src/commands/build.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">const</span> Context = <span class="at">@import</span>(<span class="str">"command_registry"</span>).Context;
-
-<span class="kw">pub fn</span> <span class="fn">execute</span>(_: Args, _: Options, context: *Context) !<span class="kw">void</span> {
-    <span class="kw">if</span> (context.plugins.timing.started_ns != <span class="num">0</span>) {
-        <span class="cm">// the --time flag was set; timing plugin is tracking this run</span>
-    }
-}</pre>
-          </div>
-        </section>
-
-        <section id="command-config">
-          <h2>Typed configuration per command</h2>
-          <p>When plugin behavior really differs by command, declare a defaulted <code>CommandConfig</code>. A plugin reads the routed command's settings from <code>context.command_config.{plugin_id}</code>. Commands override fields inside their plugin namespace:</p>
-          <div class="code">
-            <div class="code-head"><span class="fname">src/plugins/client.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">pub const</span> plugin_id = <span class="str">"client"</span>;
-<span class="kw">pub const</span> CommandConfig = <span class="kw">struct</span> {
-    needs_daemon: <span class="fn">bool</span> = <span class="num">true</span>,
-};
-
-<span class="kw">pub fn</span> <span class="fn">prepare</span>(context: <span class="kw">anytype</span>) !<span class="kw">void</span> {
-    <span class="kw">if</span> (context.command_config.client.needs_daemon) {
-        <span class="cm">// Start or connect to the daemon for this command.</span>
-    }
-}</pre>
-          </div>
-          <div class="code">
-            <div class="code-head"><span class="fname">src/commands/version.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">pub const</span> meta = .{
-    .description = <span class="str">"Print the version"</span>,
-    .plugins = .{ .client = .{ .needs_daemon = <span class="num">false</span> } },
-};</pre>
-          </div>
-          <p>Commands without an override receive the schema defaults. Unknown plugin names or fields fail at compile time. Group settings do not cascade to children, and aliases use the target command's configuration. For resources used by only a few commands, lazy acquisition through <code>ContextData</code> is often simpler than command metadata.</p>
+          <p>Values from <code>resolve</code> are text, and are parsed and checked like any other. <code>origin</code> is what <code>--explain</code> shows as their source.</p>
         </section>
 
         <section id="commands">
-          <h2>Plugins that add commands</h2>
-          <p>A plugin can ship its own commands by exporting a <code>commands</code> namespace. Each nested struct is a command with the same <code>meta</code> / <code>Args</code> / <code>Options</code> / <code>execute</code> shape as a file-based command — which is exactly how <code>zcli_github_upgrade</code> contributes its <code>upgrade</code> command.</p>
+          <h2>Adding commands</h2>
+          <p>A plugin's <code>commands</code> have the same shape as command files:</p>
           <div class="code">
-            <div class="code-head"><span class="fname">plugin with a command</span><span class="lang">zig</span></div>
-<pre><span class="kw">pub const</span> commands = <span class="kw">struct</span> {
-    <span class="kw">pub const</span> doctor = <span class="kw">struct</span> {
-        <span class="kw">pub const</span> meta = .{ .description = <span class="str">"Diagnose the environment"</span> };
-        <span class="kw">pub const</span> Args = <span class="kw">struct</span> {};
-        <span class="kw">pub const</span> Options = <span class="kw">struct</span> {};
-        <span class="cm">// Plugin-provided commands take anytype, like hooks</span>
-        <span class="kw">pub fn</span> <span class="fn">execute</span>(_: Args, _: Options, context: <span class="kw">anytype</span>) !<span class="kw">void</span> {
-            <span class="kw">try</span> context.<span class="fn">stdout</span>().<span class="fn">print</span>(<span class="str">"all systems go\n"</span>, .{});
-        }
-    };
-};</pre>
+            <div class="code-head"><span class="fname">src/plugins/doctor.zig</span><span class="lang">zig</span></div>
+<pre><span class="kw">const</span> zcli = <span class="at">@import</span>(<span class="str">"zcli"</span>);
+
+<span class="kw">pub</span> <span class="kw">const</span> meta = .{ .name = <span class="str">"doctor"</span> };
+
+<span class="kw">pub</span> <span class="kw">const</span> commands = .{ .doctor = <span class="kw">struct</span> {
+    <span class="kw">pub</span> <span class="kw">const</span> meta = .{ .description = <span class="str">"Check the environment"</span> };
+    <span class="kw">pub</span> <span class="kw">const</span> Args = <span class="kw">struct</span> {};
+    <span class="kw">pub</span> <span class="kw">const</span> Options = <span class="kw">struct</span> {};
+
+    <span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">execute</span>(_: Args, _: Options, ctx: *zcli.Context) !<span class="kw">void</span> {
+        <span class="kw">try</span> ctx.<span class="fn">stdout</span>().<span class="fn">writeAll</span>(<span class="str">"All good\n"</span>);
+    }
+} };</pre>
           </div>
+        </section>
+
+        <section id="package">
+          <h2>Sharing as a package</h2>
+          <p>A Zig package becomes a plugin by exposing a module named <code>plugin</code>. It is written exactly like a file in <code>src/plugins/</code>, and the app supplies its <code>zcli</code> import:</p>
+          <div class="code">
+            <div class="code-head"><span class="fname">build.zig of the package</span><span class="lang">zig</span></div>
+<pre><span class="kw">const</span> std = <span class="at">@import</span>(<span class="str">"std"</span>);
+
+<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">build</span>(b: *std.Build) <span class="kw">void</span> {
+    <span class="cm">// Exposing a module named "plugin" is all a plugin package has to do.</span>
+    _ = b.<span class="fn">addModule</span>(<span class="str">"plugin"</span>, .{
+        .root_source_file = b.<span class="fn">path</span>(<span class="str">"plugin.zig"</span>),
+        .target = b.<span class="fn">standardTargetOptions</span>(.{}),
+        .optimize = b.<span class="fn">standardOptimizeOption</span>(.{}),
+    });
+}</pre>
+          </div>
+          <p>Apps add the package with <code>zig fetch --save</code> and list it as <code>.{ .package = "name" }</code>. Commands import it by the same name.</p>
           <div class="nextlinks">
-            <a href="$site.page('docs/commands').link()"><span class="k">→ commands</span><span class="t">File-based command discovery</span></a>
-            <a href="https://github.com/ryanhair/zcli/tree/main/packages/core/src/plugins" target="_blank" rel="noopener"><span class="k">→ source</span><span class="t">Read the built-in plugins</span></a>
+            <a href="https://github.com/ryanhair/zcli/tree/main/examples/ext-plugin" target="_blank" rel="noopener"><span class="k">→ example</span><span class="t">An app and a plugin package</span></a>
+            <a href="https://github.com/ryanhair/zcli/tree/main/plugins" target="_blank" rel="noopener"><span class="k">→ source</span><span class="t">Read the included plugins</span></a>
           </div>
         </section>
       </article>

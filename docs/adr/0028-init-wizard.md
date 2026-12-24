@@ -1,5 +1,7 @@
 # The `zcli init` wizard
 
+> Replaced by [ADR-0041](0041-one-module-and-a-command-table.md).
+
 Status: proposed
 
 `zcli init` is the first thing every user (human or agent) touches, and today it

@@ -76,12 +76,12 @@
 
         <section id="declare">
           <h2>Declaring a theme</h2>
-          <p>Add a public <code>zcli_theme</code> declaration to your root source file — the same pattern as Zig's <code>std_options</code>. Every field has a default, so you only write what you change:</p>
+          <p>Declare a public <code>theme</code> in <code>src/theme.zig</code>. Every field has a default, so you only write what you change:</p>
           <div class="code">
-            <div class="code-head"><span class="fname">src/main.zig</span><span class="lang">zig</span></div>
+            <div class="code-head"><span class="fname">src/theme.zig</span><span class="lang">zig</span></div>
 <pre><span class="kw">const</span> zcli = <span class="fn">@import</span>(<span class="str">"zcli"</span>);
 
-<span class="kw">pub const</span> zcli_theme: zcli.Theme = .{
+<span class="kw">pub const</span> theme: zcli.theme.Theme = .{
     .palette = .{
         <span class="cm">// brand your CLI: one color, applied everywhere accent is referenced</span>
         .accent = .{ .foreground = .{ .rgb = .{ .r = <span class="num">255</span>, .g = <span class="num">179</span>, .b = <span class="num">71</span> } } },
@@ -89,8 +89,7 @@
     },
 };</pre>
           </div>
-          <p>That's the whole integration. The generated registry picks the declaration up at compile time and hands it to every command as part of <code>context.theme</code>; the help plugin compiles its output with your palette; prompts and progress read their tokens from it. No theme declared means the default theme — everything works out of the box.</p>
-          <div class="callout"><b>Compile-time</b> The theme is a comptime constant, so themed help text is still generated at compile time — four capability variants baked into the binary, selected at runtime. Custom palettes cost nothing at runtime.</div>
+          <p>That's the whole integration. The build finds the file, and help, prompts, progress, and every command's <code>ctx.theme</code> use it. Without one you get the default theme.</p>
         </section>
 
         <section id="palette">
@@ -122,8 +121,8 @@
           <h2>Component tokens</h2>
           <p>Tokens style specific UI elements. Each is a <code>StyleRef</code>: either a reference to a palette role (the default) or a literal style. Change the palette and every referencing token follows; pin a token when one element should differ:</p>
           <div class="code">
-            <div class="code-head"><span class="fname">src/main.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">pub const</span> zcli_theme: zcli.Theme = .{
+            <div class="code-head"><span class="fname">src/theme.zig</span><span class="lang">zig</span></div>
+<pre><span class="kw">pub const</span> theme: zcli.theme.Theme = .{
     .prompts = .{
         <span class="cm">// defaults: cursor/selected → accent, marker → success, hint → muted</span>
         .selected = .{ .role = .info },                 <span class="cm">// point at a different role…</span>
@@ -148,10 +147,10 @@
             </tbody>
           </table>
           </div>
-          <p>The point isn't just two more tokens — it's that <b>styling defaults derive from the theme</b>, resolved at compile time from your root <code>zcli_theme</code>. You rarely pass a <code>Style</code> at a call site at all. A bordered <code>ui.box</code> wears <code>surface.border</code> unless you override it; <code>ui.panel</code> wears both tokens, so a modal or dropdown reskins entirely from the theme with zero style mentions. Set the look once; every surface derives from it.</p>
+          <p>The point isn't just two more tokens — it's that <b>styling defaults derive from the theme</b>, resolved at compile time from <code>src/theme.zig</code>. You rarely pass a <code>Style</code> at a call site at all. A bordered <code>ui.box</code> wears <code>surface.border</code> unless you override it; <code>ui.panel</code> wears both tokens, so a modal or dropdown reskins entirely from the theme with zero style mentions. Set the look once; every surface derives from it.</p>
           <div class="code">
-            <div class="code-head"><span class="fname">src/main.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">pub const</span> zcli_theme: zcli.Theme = .{
+            <div class="code-head"><span class="fname">src/theme.zig</span><span class="lang">zig</span></div>
+<pre><span class="kw">pub const</span> theme: zcli.theme.Theme = .{
     .surface = .{
         <span class="cm">// defaults: border → accent, panel → a dark-gray fill</span>
         .border = .{ .role = .info }, <span class="cm">// point borders at a different role…</span>
@@ -168,12 +167,12 @@
 <span class="cm">// ui.role pulls a palette role into any text node — one word, themed.</span>
 ui.<span class="fn">text</span>(ui.<span class="fn">role</span>(ui.<span class="fn">appTheme</span>(), .success), <span class="str">"done"</span>);</pre>
           </div>
-          <div class="callout"><b>Why compile-time</b> The app theme is a comptime constant reached through the root declaration (the same <code>std_options</code> idiom), so every default resolves where it's declared — the <code>ui</code>, <code>prompts</code>, and <code>progress</code> packages read your theme with no value threaded through their APIs. Custom chrome costs nothing at runtime, and a package compiled into your app picks up <em>your</em> theme automatically.</div>
+          <div class="callout"><b>Why compile-time</b> The theme is a constant that the whole program can see, so every default resolves where it's declared — the <code>ui</code>, <code>prompts</code>, and <code>progress</code> packages read your theme with no value threaded through their APIs. Custom chrome costs nothing at runtime, and a package compiled into your app picks up <em>your</em> theme automatically.</div>
         </section>
 
         <section id="help">
           <h2>Help output</h2>
-          <p>The help plugin writes semantic tags — <code>&lt;command&gt;</code>, <code>&lt;flag&gt;</code>, <code>&lt;value&gt;</code>, <code>&lt;header&gt;</code> — and your palette decides how they look. There is nothing to wire: declare <code>zcli_theme</code> and <code>--help</code> renders in your colors, compiled at build time for all four capability levels.</p>
+          <p><code>--help</code> uses the palette's roles for names, headings, and error messages. There is nothing to wire up.</p>
         </section>
 
         <section id="output">
@@ -184,21 +183,21 @@ ui.<span class="fn">text</span>(ui.<span class="fn">role</span>(ui.<span class="
 <pre><span class="kw">const</span> styled = zcli.theme.styled;
 
 <span class="cm">// semantic — follows the app palette</span>
-<span class="kw">try</span> <span class="fn">styled</span>(<span class="str">"Synced"</span>).<span class="fn">success</span>().<span class="fn">render</span>(writer, &context.theme);
-<span class="kw">try</span> <span class="fn">styled</span>(<span class="str">"deploy.zig"</span>).<span class="fn">path</span>().<span class="fn">render</span>(writer, &context.theme);
+<span class="kw">try</span> <span class="fn">styled</span>(<span class="str">"Synced"</span>).<span class="fn">success</span>().<span class="fn">render</span>(ctx.<span class="fn">stdout</span>(), &ctx.theme);
+<span class="kw">try</span> <span class="fn">styled</span>(<span class="str">"deploy.zig"</span>).<span class="fn">path</span>().<span class="fn">render</span>(ctx.<span class="fn">stdout</span>(), &ctx.theme);
 
 <span class="cm">// direct — explicit settings override the role's style</span>
-<span class="kw">try</span> <span class="fn">styled</span>(<span class="str">"Careful"</span>).<span class="fn">warning</span>().<span class="fn">underline</span>().<span class="fn">render</span>(writer, &context.theme);
-<span class="kw">try</span> <span class="fn">styled</span>(<span class="str">"raw"</span>).<span class="fn">rgb</span>(<span class="num">255</span>, <span class="num">100</span>, <span class="num">50</span>).<span class="fn">bold</span>().<span class="fn">render</span>(writer, &context.theme);</pre>
+<span class="kw">try</span> <span class="fn">styled</span>(<span class="str">"Careful"</span>).<span class="fn">warning</span>().<span class="fn">underline</span>().<span class="fn">render</span>(ctx.<span class="fn">stdout</span>(), &ctx.theme);
+<span class="kw">try</span> <span class="fn">styled</span>(<span class="str">"raw"</span>).<span class="fn">rgb</span>(<span class="num">255</span>, <span class="num">100</span>, <span class="num">50</span>).<span class="fn">bold</span>().<span class="fn">render</span>(ctx.<span class="fn">stdout</span>(), &ctx.theme);</pre>
           </div>
         </section>
 
         <section id="prompts">
           <h2>Prompts</h2>
-          <p>Interactive prompts style their cursor, selected row, multi-select marker, and hint text through <code>theme.prompts</code> tokens. <code>context.prompts()</code> returns an instance already carrying your theme <em>and</em> the detected capabilities — including <code>NO_COLOR</code> — so every prompt made through it is themed:</p>
+          <p>Interactive prompts style their cursor, selected row, multi-select marker, and hint text through <code>theme.prompts</code> tokens. <code>ctx.prompts()</code> returns an instance already carrying your theme <em>and</em> the detected capabilities — including <code>NO_COLOR</code> — so every prompt made through it is themed:</p>
           <div class="code">
             <div class="code-head"><span class="fname">prompts</span><span class="lang">zig</span></div>
-<pre><span class="kw">const</span> p = context.<span class="fn">prompts</span>();
+<pre><span class="kw">const</span> p = ctx.<span class="fn">prompts</span>();
 <span class="kw">const</span> idx = <span class="kw">try</span> p.<span class="fn">select</span>(.{
     .message = <span class="str">"Pick a region:"</span>,
     .choices = &.{ <span class="str">"us-east"</span>, <span class="str">"eu-west"</span>, <span class="str">"ap-south"</span> },
@@ -211,8 +210,8 @@ ui.<span class="fn">text</span>(ui.<span class="fn">role</span>(ui.<span class="
           <p>Spinners animate in the <code>progress.spinner</code> token (accent by default); result symbols — <code>succeed</code>, <code>fail</code>, <code>warn</code>, <code>info</code> — render through the matching palette roles; progress bars color their fill and track via <code>bar_fill</code>/<code>bar_empty</code> on TTYs and stay plain when piped:</p>
           <div class="code">
             <div class="code-head"><span class="fname">progress</span><span class="lang">zig</span></div>
-<pre><span class="cm">// context.progress() carries the app theme, so the spinner is themed.</span>
-<span class="kw">var</span> spinner = <span class="kw">try</span> context.<span class="fn">progress</span>().<span class="fn">spinner</span>(.{});
+<pre><span class="cm">// ctx.progress() carries the app theme, so the spinner is themed.</span>
+<span class="kw">var</span> spinner = <span class="kw">try</span> ctx.<span class="fn">progress</span>().<span class="fn">spinner</span>(.{});
 spinner.<span class="fn">start</span>(<span class="str">"Deploying..."</span>);
 spinner.<span class="fn">succeed</span>(<span class="str">"Deployed"</span>);  <span class="cm">// ✔ in your palette's success style</span></pre>
           </div>
@@ -232,7 +231,7 @@ spinner.<span class="fn">succeed</span>(<span class="str">"Deployed"</span>);  <
 
         <section id="standalone">
           <h2>Standalone use</h2>
-          <p>Like every zcli package, <code>theme</code>, <code>prompts</code>, and <code>progress</code> work without the framework. Outside zcli there's no <code>context.theme</code>, so build a <code>ThemeContext</code> yourself — or let the default kick in (default theme at ANSI-16):</p>
+          <p>Like every zcli package, <code>theme</code>, <code>prompts</code>, and <code>progress</code> work without the framework. Outside zcli there's no <code>ctx.theme</code>, so build a <code>ThemeContext</code> yourself — or let the default kick in (default theme at ANSI-16):</p>
           <div class="code">
             <div class="code-head"><span class="fname">standalone</span><span class="lang">zig</span></div>
 <pre><span class="kw">const</span> theme = <span class="fn">@import</span>(<span class="str">"theme"</span>);

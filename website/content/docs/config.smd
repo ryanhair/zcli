@@ -1,6 +1,6 @@
 ---
 .title = "zcli — Config files",
-.description = "Transparent config-file support with the zcli_config plugin: JSON, TOML, or YAML, discovered from --config, the working directory, or XDG config, with per-command scoping and a clear precedence cascade.",
+.description = "Let users set option defaults in a JSON file with the config plugin: where the file is found, how it maps to commands, and which options to protect from it.",
 .date = @date("2026-07-12"),
 .author = "Ryan Hair",
 .layout = "guide.shtml",
@@ -8,84 +8,58 @@
 
 # Config files
 
-The `zcli_config` plugin loads option defaults from a config file — JSON, TOML, or YAML — with **no changes to command code**. Your `Options` structs stay exactly as they are; the plugin fills in unset fields before `execute` runs.
-
-Enable it in `build.zig`:
+Add the `config` plugin and every option can also be set in a JSON file. Commands don't change:
 
 ```zig
-.plugins = &.{
-    zcli.builtin(.help, .{}),
-    zcli.builtin(.config, .{}),
-},
+.plugins = &.{ .completions, .config },
 ```
 
-## Discovery
+## The file
 
-The first match wins:
+Settings nest by command path, with the names used on the command line:
 
-1. `--config <path>` — an explicit file passed on the command line (a global option the plugin contributes)
-2. `./.{app}.config.json|toml|yaml|yml` — a project-local dotfile in the working directory
-3. `{user config dir}/{app}/config.json|toml|yaml|yml` — the user-level config, in the platform-standard location: `$XDG_CONFIG_HOME` else `~/.config` on POSIX and macOS, `%APPDATA%` on Windows. See [Application paths]($link.page('docs/paths')) for the full rules, including which values are ignored as invalid. When the environment names no user config location at all, this tier is simply skipped.
-
-The first match wins outright. When the winner is the project-local dotfile, the plugin always prints a `note: applied config from ./…` naming it (the explicit `--config` file and the user-level config load silently). Separately, if one tier contains files in several formats — say both `.myapp.config.json` and `.myapp.config.toml` — the plugin warns that multiple config files were found and names the one it used.
-
-## Global and per-command values
-
-Top-level keys apply to every command; a table named after a command scopes values to just that command:
-
-```toml
-# .myapp.config.toml
-verbose = true      # global — applies to all commands
-
-[list]              # scoped — applies only to `myapp list`
-all = true
+```json
+{
+  "deploy": { "env": "staging", "replicas": 3 },
+  "users": { "create": { "role": "admin" } }
+}
 ```
 
-Keys match option field names. A scoped value beats a global one for its command.
+`myapp deploy api` now deploys to staging. Options of the app itself go at the top level. Lists are JSON arrays. Values go through the same parsing and [validation]($link.page('docs/validation')) as the command line, so a bad one is an error, not a surprise.
 
-## Precedence
+## Where it is found
 
-Config sits between explicit user input and your struct defaults:
+The first of these that exists is the only one used:
+
+1. the path given to `--config`, an option the plugin adds
+2. `.myapp.config.json` in the current directory
+3. `myapp/config.json` in the user's config directory: `$XDG_CONFIG_HOME` or `~/.config`, or `%APPDATA%` on Windows
+
+The command line and environment variables win over the file, and the file wins over defaults. `--explain` shows where each value came from:
 
 ```
-CLI flag  >  env var  >  command-scoped config  >  global config  >  struct default
+$ myapp deploy api --explain
+service     api      command line
+--env       staging  .myapp.config.json
+--replicas  3        .myapp.config.json
 ```
 
-A value set on the command line — or read from an option's `env` fallback — always wins, even when it happens to equal the struct default; the plugin only fills fields the CLI and env left unset.
+## Options a file must not set
 
-**Every option type coerces from config.** A config scalar is stringified and run through the *same* value parser the CLI and env use, so bools, all integer widths, floats, enums (including optionals), [custom `parse` types]($link.page('docs/validation')), and arrays / multi-value options (from a config list) all work — no per-type wiring.
+The second location is the current directory, which may be a repository someone else wrote. The plugin prints a note on stderr when a file found there supplies a value:
 
-**Failures are loud, never silent.** A malformed config file, an unrecognized extension, an out-of-range number, or an unknown enum variant is **skipped with a warning on stderr** — the default stays — rather than crashing the CLI or being trusted. A value that won't parse is never injected.
+```
+note: using options from .myapp.config.json
+```
 
-Config can satisfy a [required option]($link.page('docs/args-options')) and participates in [validation and constraints]($link.page('docs/validation')) like any other source — a `validate` hook runs on the final value wherever it came from, and a config value counts as "supplied" for `exclusive`/`requires` checks.
-
-## Locking a field against config
-
-Discovery tier 2 reads from the **working directory**, which the person running your CLI does not always control — a cloned repo, an extracted archive, or a shared build dir can ship a `.myapp.config.toml`. That is bounded: values still go through the typed parser (no code execution), the file is size-capped, a CLI flag or env var always wins, and the plugin prints a `note:` naming the file it applied. But it does mean a directory can set the *default* for any option, for that invocation.
-
-So for anything whose value is a **trust decision** — skipping a verification step, disabling a safety check, naming a trusted URL, path, or repo — say so on the field:
+For an option that decides what to trust, such as a server address or a switch that skips a check, that isn't enough. Rule it out:
 
 ```zig
-pub const Options = struct {
-    skip_verification: bool = false,
-    registry: []const u8 = "https://registry.example",
-};
-
-pub const meta = .{
-    .options = .{
-        .skip_verification = .{ .no_config = true },
-        .registry = .{ .no_config = true },
-    },
-};
+.token = .{ .description = "API token", .env = "MYAPP_TOKEN", .secret = true, .no_config = true },
 ```
 
-`.no_config = true` means the field is **never filled from a config file**. The CLI flag, the `env` fallback, and the struct default all keep working — it locks only the source the user may not control. The marker is checked at compile time (a typo, or a non-bool value, is a build error), and it is enforced by the framework rather than by the plugin, so no config source can opt out of it.
+The option can still be set on the command line or through its environment variable.
 
-If a marked field is also required, a config file naming it does *not* satisfy it: the CLI or env has to. That is the safe outcome — the user gets a "missing required option" error instead of a value chosen by a directory.
+## Reading and writing your own files
 
-Stronger still, where it fits: keep the switch out of `Options` entirely and make it build-time config. The bundled upgrade plugin does that for its repo and signing key — values no single invocation should be able to choose at all.
-
-## Next
-
-- [Args & options]($link.page('docs/args-options')) — the full value cascade
-- [Plugins]($link.page('docs/plugins')) — how plugins like this one work
+The plugin only fills options. To store an app's own settings, use [`ctx.paths()`]($link.page('docs/paths')) and `std.json`.

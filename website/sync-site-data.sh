@@ -6,7 +6,8 @@
 #                                   `$site.asset('site-data.json').ziggy().get('<field>')`
 #                                   (Zine parses JSON as a Ziggy document).
 #     version      <- root build.zig.zon `.version`
-#     plugin_count <- number of plugin directories in packages/core/src/plugins
+#     plugin_count <- number of plugins: directories in plugins/ plus
+#                     .zig files in src/plugins/
 #
 #   content/changelog/index.smd   — the changelog page body, generated from the
 #                                   root CHANGELOG.md (the single source of truth
@@ -32,11 +33,13 @@ if [ -z "$version" ]; then
   exit 1
 fi
 
-plugins_dir="$script_dir/../packages/core/src/plugins"
-plugin_count=$(find "$plugins_dir" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d '[:space:]')
+count() { find "$@" | wc -l | tr -d '[:space:]'; }
+packaged=$(count "$script_dir/../plugins" -mindepth 1 -maxdepth 1 -type d)
+builtin=$(count "$script_dir/../src/plugins" -maxdepth 1 -name '*.zig')
+plugin_count=$((packaged + builtin))
 
-if [ "$plugin_count" -eq 0 ]; then
-  echo "sync-site-data: found no plugin directories in $plugins_dir" >&2
+if [ "$packaged" -eq 0 ] || [ "$builtin" -eq 0 ]; then
+  echo "sync-site-data: found no plugins in plugins/ or src/plugins/" >&2
   exit 1
 fi
 

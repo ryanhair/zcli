@@ -59,54 +59,53 @@
           <pre><span class="pr">$</span> curl -fsSL https://zcli.sh/install.sh | sh</pre>
           <button onclick="cp(this,'curl -fsSL https://zcli.sh/install.sh | sh')">copy</button>
         </div>
+        <p>On Windows, in PowerShell:</p>
+        <div class="cmdbox">
+          <pre><span class="pr">&gt;</span> irm https://zcli.sh/install.ps1 | iex</pre>
+          <button onclick="cp(this,'irm https://zcli.sh/install.ps1 | iex')">copy</button>
+        </div>
         <p style="font-size:13.5px;">Requires <code class="mono" style="color:var(--accent)">curl</code> and <code class="mono" style="color:var(--accent)">minisign</code>. The script reads the latest release from GitHub, verifies the minisign signature over the checksums (fail closed), checks that the signature names the release being installed — so an older, genuinely-signed build can't be replayed under a newer tag — and verifies the SHA-256 of the binary, then makes it executable. <code class="mono">zcli upgrade</code> verifies all of it natively. Details: <a href="https://github.com/ryanhair/zcli/blob/main/docs/RELEASE-SIGNING.md">release signing</a>.</p>
       </div>
 
       <!-- PKG -->
       <div class="panel" id="p-pkg">
         <h3>Add as a Zig package</h3>
-        <p>The usual path: add zcli to <code class="mono" style="color:var(--accent)">build.zig.zon</code> and import the module in <code class="mono" style="color:var(--accent)">build.zig</code>. Pin a tagged release for an immutable hash:</p>
+        <p><code class="mono" style="color:var(--accent)">zcli init</code> does this for a new app. In an existing project, run:</p>
         <div class="cmdbox">
-          <pre>.dependencies = .{
-    .zcli = .{
-        <span class="pr">.url</span> = "https://github.com/ryanhair/zcli/archive/refs/tags/v0.21.0.tar.gz",
-        <span class="pr">.hash</span> = "...", // zig build prints the correct hash
-    },
-},</pre>
-          <button onclick="cp(this,'.zcli = .{ .url = &quot;https://github.com/ryanhair/zcli/archive/refs/tags/v0.21.0.tar.gz&quot;, .hash = &quot;...&quot; },')">copy</button>
+          <pre id="pkg-cmd"><span class="pr">$</span> zig fetch --save https://github.com/ryanhair/zcli/archive/refs/tags/v<span :text="$site.asset('site-data.json').ziggy().get('version')"></span>.tar.gz</pre>
+          <button onclick="cp(this, document.getElementById('pkg-cmd').textContent.replace(/^\$ /, ''))">copy</button>
         </div>
-        <p style="font-size:13.5px;">To track the development branch instead, fetch <code class="mono" style="color:var(--accent)">.../archive/refs/heads/main.tar.gz</code> — its hash changes with every commit, so re-run <code class="mono">zig fetch --save</code> to update.</p>
-        <p style="font-size:13.5px;">Then follow steps 2 & 3 in the <a href="$site.page('docs').link().suffix('#quick-start')">docs</a> to wire up <code class="mono">zcli.generate</code>.</p>
+        <p style="font-size:13.5px;">Then write a <code class="mono">build.zig</code> and a first command, as <a href="$site.page('docs').link().suffix('#quick-start')">the docs</a> show.</p>
       </div>
 
       <!-- SOURCE -->
       <div class="panel" id="p-src">
         <h3>Build from source</h3>
-        <p>Clone the repo and build with Zig directly.</p>
+        <p>Clone the repository and build the command with Zig.</p>
         <div class="cmdbox">
           <pre><span class="pr">$</span> git clone https://github.com/ryanhair/zcli.git
-<span class="pr">$</span> cd zcli && zig build</pre>
-          <button onclick="cp(this,'git clone https://github.com/ryanhair/zcli.git && cd zcli && zig build')">copy</button>
+<span class="pr">$</span> cd zcli/projects/zcli && zig build</pre>
+          <button onclick="cp(this,'git clone https://github.com/ryanhair/zcli.git && cd zcli/projects/zcli && zig build')">copy</button>
         </div>
-        <p style="font-size:13.5px;">Built artifacts land in <code class="mono">zig-out/bin/</code>. Requires Zig 0.16.0+.</p>
+        <p style="font-size:13.5px;">The result is <code class="mono">projects/zcli/zig-out/bin/zcli</code>. Set <code class="mono">ZCLI_PATH</code> to the repository and <code class="mono">zcli init</code> creates apps that use your copy.</p>
       </div>
 
       <!-- COMPLETIONS -->
       <div class="panel" id="p-completions">
         <h3>Shell completions</h3>
-        <p>Usually the first thing people want right after install — tab-complete commands, subcommands, and flags in bash, zsh, fish, or PowerShell.</p>
+        <p>For the <code class="mono" style="color:var(--accent)">zcli</code> command, in fish:</p>
         <div class="cmdbox">
-          <pre><span class="pr">$</span> myapp completions install</pre>
-          <button onclick="cp(this,'myapp completions install')">copy</button>
+          <pre><span class="pr">$</span> zcli completions fish > ~/.config/fish/completions/zcli.fish</pre>
+          <button onclick="cp(this,'zcli completions fish > ~/.config/fish/completions/zcli.fish')">copy</button>
         </div>
-        <p style="font-size:13.5px;">Detects your shell, writes the completion script to the right location, and prints the one line to add to your shell profile if it can't do it automatically. Requires the <code class="mono" style="color:var(--accent)">zcli_completions</code> plugin — toggle it on in <code class="mono" style="color:var(--accent)">zcli init</code>'s plugin picker (or pass <code class="mono" style="color:var(--accent)">--plugins help,version,not_found,completions</code>).</p>
+        <p style="font-size:13.5px;">bash, zsh, and PowerShell work too, and so does every app you make with the completions plugin. See <a href="$site.page('docs/completions').link()">where each shell keeps them</a>.</p>
       </div>
     </div>
 
     <div class="verify">
       <h4>Verify the install</h4>
-<pre><span class="pr" style="color:var(--accent)">$</span> myapp --version
-<span class="ok">myapp 0.1.0  ·  built with zcli v<span :text="$site.asset('site-data.json').ziggy().get('version')"></span></span></pre>
+<pre><span class="pr" style="color:var(--accent)">$</span> zcli --version
+<span class="ok">zcli <span :text="$site.asset('site-data.json').ziggy().get('version')"></span></span></pre>
     </div>
 
     <div class="grid">

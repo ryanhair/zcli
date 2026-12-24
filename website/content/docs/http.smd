@@ -1,6 +1,6 @@
 ---
 .title = "zcli — HTTP client",
-.description = "zcli.http.Client — an HTTP client with safe defaults baked in: HTTPS-only requests, enforced TLS verification, request timeouts, bounded response bodies, redirect limits, and credential stripping on cross-origin redirects.",
+.description = "zcli.http: an HTTP client that insists on HTTPS, times out, limits response sizes, and drops credentials when a redirect leaves the site.",
 .date = @date("2026-07-12"),
 .author = "Ryan Hair",
 .layout = "guide.shtml",
@@ -8,80 +8,72 @@
 
 # HTTP client
 
-CLIs talk to APIs, and hand-rolled HTTP code tends to skip the unglamorous parts — timeouts, response limits, redirect hygiene. `zcli.http.Client` wraps `std.http` with **safe defaults you can't accidentally lose**:
-
-- **TLS verification is mandatory.** There is no knob to disable it.
-- **Every request is HTTPS.** A plain `http://` URL is refused before a connection is opened (`error.InsecureTransport`, or `error.InsecureCredentialTransport` when the request carried a credential header), and a redirect to one is refused too (`error.InsecureRedirect`). Loopback (`127.0.0.0/8`, `::1`, `localhost`) is the sole carve-out, so local dev servers still work.
-- **Requests time out** — 30 seconds by default, configurable per client or per request.
-- **Response bodies are bounded** — 10 MiB by default (`error.ResponseTooLarge` beyond it), so a misbehaving server can't balloon your process.
-- **Redirects are bounded** (3) and only followed for bodyless requests — and `Authorization`, `Cookie`, and `Proxy-Authorization` headers are **stripped on cross-origin redirects**, so a redirect can't exfiltrate a token.
-- Responses decompress (gzip/deflate) within the same bounds.
-
-## Using it
-
-Construct a client from the command's arena and io — no plugin needed, it's part of the core:
+`zcli.http.Client` wraps the standard library's client with safe defaults:
 
 ```zig
-var client = zcli.http.Client.init(context.allocator, context.io, .{});
+var client: zcli.http.Client = .init(ctx.allocator, ctx.io, .{});
 defer client.deinit();
 
-var response = try client.request(.GET, url, .{
+const response = try client.request(.GET, url, .{
     .headers = &.{
         .{ .name = "User-Agent", .value = "myapp" },
         .{ .name = "Accept", .value = "application/vnd.github+json" },
     },
 });
-defer response.deinit();
-
-if (response.status != .ok) return context.fail("request failed: {d}", .{@intFromEnum(response.status)});
+if (response.status != .ok)
+    return ctx.fail("the server returned {d}", .{@intFromEnum(response.status)});
 ```
 
-Shorthands cover the common verbs:
+An error status such as 404 is a response, not a Zig error, so check it.
+
+- **HTTPS only.** `http://` is refused, except to this machine, and certificate checks can't be turned off.
+- **Requests time out** after 30 seconds.
+- **Responses are limited** to 10 MiB, measured after decompression.
+- **At most three redirects** are followed, and only for requests without a body. `Authorization` and `Cookie` headers are dropped when a redirect leaves the site.
+
+## Shorthands
 
 ```zig
-var res = try client.get(url);                 // GET
-var res2 = try client.post(url, .{ .body = payload, .content_type = "text/plain" });
-var res3 = try client.postJson(url, .{ .name = "box", .count = 3 });  // serializes for you
+const a = try client.get(url);
+const b = try client.post(url, .{ .body = payload, .content_type = "text/plain" });
+const c = try client.postJson(url, .{ .name = "box", .count = 3 });
 ```
 
-## Typed JSON responses
+## JSON
 
-`Response.json` parses the body straight into your struct, ignoring unknown fields — declare only what you use:
+Declare the fields you need. Others are ignored:
 
 ```zig
 const Repo = struct {
     full_name: []const u8,
     stargazers_count: u64 = 0,
 };
-
-const parsed = try response.json(Repo, context.allocator);
-try context.stdout().print("{s}: {d} stars\n", .{ parsed.value.full_name, parsed.value.stargazers_count });
 ```
 
-The `Parsed(T)` owns everything reachable from `.value`, strings included — nothing points back into `response.body`. So the parsed value keeps working after the response is released, and you never need to copy strings out of it:
-
 ```zig
-const parsed = try response.json(Repo, context.allocator);
-response.deinit();                  // the body is gone…
-try context.stdout().print("{s}\n", .{parsed.value.full_name});  // …the value is not
+const repo = (try response.json(Repo, ctx.allocator)).value;
+try ctx.stdout().print("{s}: {d} stars\n", .{ repo.full_name, repo.stargazers_count });
 ```
 
-Release the parse itself with `parsed.deinit()`. Under the per-command arena you can skip both: the arena reclaims them when the command returns.
+[`examples/repostat`](https://github.com/ryanhair/zcli/tree/main/examples/repostat) is this command in full.
 
-The `examples/repostat` example is this exact shape end to end — a GitHub stats command in one file.
-
-## Tuning the bounds
-
-Both knobs widen (or tighten) per client, and the timeout also per request:
+## Changing the limits
 
 ```zig
-var client = zcli.http.Client.init(context.allocator, context.io, .{
+var big: zcli.http.Client = .init(ctx.allocator, ctx.io, .{
     .max_response_bytes = 64 * 1024 * 1024,
     .timeout = .fromSeconds(120),
 });
-
-// or for one slow call only:
-var res = try client.request(.GET, url, .{ .timeout = .{ .after = .fromSeconds(300) } });
 ```
 
-Failures surface as typed errors — `error.Timeout`, `error.ResponseTooLarge`, `error.TooManyRedirects` — so a command can turn each into a [clean user-facing message]($link.page('docs/context')).
+Or give one slow request longer:
+
+```zig
+const slow = try client.request(.GET, url, .{ .timeout = .{ .after = .fromSeconds(300) } });
+```
+
+Going over a limit is `error.Timeout`, `error.ResponseTooLarge`, or `error.TooManyRedirects`.
+
+## Testing
+
+`HttpFixture` serves canned responses from a local port. See [Testing]($link.page('docs/testing').unsafeRef('testing-http')).

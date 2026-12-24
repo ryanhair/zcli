@@ -118,10 +118,10 @@
 
         <section id="app">
           <h2>The App</h2>
-          <p>In a command, <code>context.ui(.{})</code> returns a <code>zcli.ui.App</code> pre-wired to the command's stdout, allocator, theme capability, and TTY detection. The <code>App</code> owns everything stateful — the frame arena (<code>app.arena()</code>, reset when <code>frame()</code> returns), the live region's rows, the double-buffered surfaces, and the cursor (hidden while a region is up, parked at its top-left between calls, restored on <code>deinit</code>).</p>
+          <p>In a command, <code>ctx.liveUi(.{})</code> returns a <code>zcli.ui.App</code> pre-wired to the command's stdout, allocator, theme capability, and TTY detection. The <code>App</code> owns everything stateful — the frame arena (<code>app.arena()</code>, reset when <code>frame()</code> returns), the live region's rows, the double-buffered surfaces, and the cursor (hidden while a region is up, parked at its top-left between calls, restored on <code>deinit</code>).</p>
           <div class="code">
             <div class="code-head"><span class="fname">src/commands/deploy.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">var</span> app = <span class="kw">try</span> context.<span class="fn">ui</span>(.{});
+<pre><span class="kw">var</span> app = <span class="kw">try</span> ctx.<span class="fn">liveUi</span>(.{});
 <span class="kw">defer</span> app.<span class="fn">deinit</span>(); <span class="cm">// restores the terminal; the final frame persists in scrollback</span>
 
 <span class="kw">try</span> app.<span class="fn">emit</span>(<span class="str">"compiled {s}"</span>, .{name});               <span class="cm">// static -> scrollback</span>
@@ -132,10 +132,10 @@
 
         <section id="static-tables">
           <h2>Static tables for command output</h2>
-          <p>For a command that prints rows and exits, use <code>context.table()</code>. It writes a plain, one-shot table without creating an <code>App</code> or starting an interactive session:</p>
+          <p>For a command that prints rows and exits, use <code>ctx.table()</code>. It writes a plain, one-shot table without creating an <code>App</code> or starting an interactive session:</p>
           <div class="code">
             <div class="code-head"><span class="fname">src/commands/list.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">try</span> context.<span class="fn">table</span>().<span class="fn">print</span>(&amp;.{
+<pre><span class="kw">try</span> ctx.<span class="fn">table</span>().<span class="fn">print</span>(&amp;.{
     .{ .header = <span class="str">"ID"</span>, .alignment = .right },
     .{ .header = <span class="str">"Title"</span>, .shrink_priority = <span class="num">1</span>, .overflow = .wrap },
 }, rows);</pre>
@@ -177,7 +177,7 @@
 
         <section id="fullscreen">
           <h2>Full-screen mode</h2>
-          <p>The hybrid shares the terminal. Sometimes you want the whole thing — a <code>top</code>-style dashboard, a wizard, a full-screen form. That's the engine's second mode: <code>context.uiFullScreen(.{})</code> (or <code>App.initFullScreen</code> standalone) switches to the alternate screen and raw input, and the same node trees, layout, and diff run against the full viewport. On exit the shell's screen and scrollback come back exactly as they were — the final frame does <em>not</em> persist. That's the difference from hybrid, where the last frame stays in scrollback.</p>
+          <p>The hybrid shares the terminal. Sometimes you want the whole thing — a <code>top</code>-style dashboard, a wizard, a full-screen form. That's the engine's second mode: <code>ctx.fullScreenUi(.{})</code> (or <code>App.initFullScreen</code> standalone) switches to the alternate screen and raw input, and the same node trees, layout, and diff run against the full viewport. On exit the shell's screen and scrollback come back exactly as they were — the final frame does <em>not</em> persist. That's the difference from hybrid, where the last frame stays in scrollback. The terminal is also restored after a signal or a crash.</p>
           <p>Instead of you calling <code>emit</code>/<code>frame</code> by hand, full-screen apps hand the loop to <code>app.run</code>. You supply two pure-ish functions and it owns the rest:</p>
           <ul>
             <li><b><code>view(arena, state)</code></b> — builds the whole screen as a node tree, exactly like a hybrid frame. Treat <code>state</code> as read-only here.</li>
@@ -185,11 +185,7 @@
           </ul>
           <div class="code">
             <div class="code-head"><span class="fname">a top-style dashboard</span><span class="lang">zig</span></div>
-<pre><span class="cm">// Required for full-screen: restore the terminal on a panic before the</span>
-<span class="cm">// trace prints. initFullScreen won't compile without it.</span>
-<span class="kw">pub const</span> panic = zcli.ui.panic;
-
-<span class="kw">fn</span> <span class="fn">view</span>(a: std.mem.Allocator, s: *State) !ui.Node {
+<pre><span class="kw">fn</span> <span class="fn">view</span>(a: std.mem.Allocator, s: *State) !ui.Node {
     <span class="cm">// ...build the whole screen from state (read-only here), like any frame</span>
 }
 
@@ -207,9 +203,9 @@
     <span class="kw">return</span> .keep;
 }
 
-<span class="kw">var</span> app = <span class="kw">try</span> context.<span class="fn">uiFullScreen</span>(.{ .mouse = <span class="num">true</span> });
+<span class="kw">var</span> app = <span class="kw">try</span> ctx.<span class="fn">fullScreenUi</span>(.{ .mouse = <span class="num">true</span> });
 <span class="kw">defer</span> app.<span class="fn">deinit</span>();                          <span class="cm">// leaves the alt-screen — nothing persists</span>
-<span class="kw">try</span> app.<span class="fn">run</span>(context.io, &state, <span class="num">250</span>, view, update, <span class="num">null</span>); <span class="cm">// 250ms tick</span></pre>
+<span class="kw">try</span> app.<span class="fn">run</span>(ctx.io, &state, <span class="num">250</span>, view, update, <span class="num">null</span>); <span class="cm">// 250ms tick</span></pre>
           </div>
           <div class="callout"><b>The tick is a deadline</b> Pass <code>tick_ms</code> and <code>run</code> delivers a <code>null</code> event on a schedule — a clock for animating data. It's scheduled against a <em>deadline</em>, so a burst of keystrokes shrinks the next wait instead of resetting it: input can't starve the refresh. Pass <code>null</code> for a form or menu that should only wake on input. The final argument, <code>after_frame</code>, is an optional post-paint hook — its home use is placing the hardware cursor, below.</div>
           <p>Events are opt-in past keys and resize: set <code>.mouse</code>, <code>.focus</code>, or <code>.paste</code> in the options to receive those. <code>emit</code> is a compile-time error in full-screen — there's no scrollback stream to write to; everything is the frame.</p>
@@ -266,7 +262,7 @@
 });</pre>
           </div>
           <p>Two more helpers build on the same idea. A <code>viewport</code> is a scrolling window onto content taller than the space it's granted — a log pane, a long list — with the scroll offset held in your own state, and an opt-in <code>scrollbar</code> that paints a proportional thumb in a reserved right column. And <code>probe</code> reports where a node actually rendered, which <code>anchored</code> then uses to pin a popup to it: a dropdown that opens under a button, <b>flips above</b> when it would run off the bottom, and <b>clamps left</b> when it would run off the right — smart placement as pure composition, no new primitive.</p>
-          <div class="callout"><b>Chrome comes from the theme</b> <code>ui.panel</code>'s border and fill, and any bordered box's border color, derive from your app's <code>zcli_theme</code> surface tokens — so a modal or dropdown needs no style mentions to look right, and one theme change reskins every overlay at once. See <a href="$site.page('docs/theming').link().suffix('#surface')">theming → surface chrome</a>.</div>
+          <div class="callout"><b>Chrome comes from the theme</b> <code>ui.panel</code>'s border and fill, and any bordered box's border color, derive from your theme's surface tokens — so a modal or dropdown needs no style mentions to look right, and one theme change reskins every overlay at once. See <a href="$site.page('docs/theming').link().suffix('#surface')">theming → surface chrome</a>.</div>
         </section>
 
         <section id="choose">
@@ -289,7 +285,7 @@
 
         <section id="ci">
           <h2>Works in CI</h2>
-          <p>The same code that draws an interactive UI at a terminal writes clean, greppable logs when it runs headless. There's no <code>--no-interactive</code> flag to remember and no branch to write in your command: zcli checks whether the stream is a TTY (<code>terminal.isStdinTty</code> for prompts, <code>terminal.isStdoutTty</code> for the App — both wired for you by <code>context.prompts()</code> and <code>context.ui()</code>) and picks the right shape. Pipe the command, redirect it to a file, or run it under CI and it degrades on its own.</p>
+          <p>The same code that draws an interactive UI at a terminal writes clean, greppable logs when it runs headless. There's no <code>--no-interactive</code> flag to remember and no branch to write in your command: zcli checks whether the stream is a TTY (<code>terminal.isStdinTty</code> for prompts, <code>terminal.isStdoutTty</code> for the App — both wired for you by <code>ctx.prompts()</code> and <code>ctx.liveUi()</code>) and picks the right shape. Pipe the command, redirect it to a file, or run it under CI and it degrades on its own.</p>
           <div class="table-scroll">
           <table class="ptable">
             <thead><tr><th></th><th>at a terminal</th><th>piped / redirected / CI</th></tr></thead>
@@ -335,7 +331,7 @@
 
         <section id="standalone">
           <h2>Standalone use</h2>
-          <p>Like every zcli package, <code>ui</code> works without the framework. Outside a command there's no <code>context</code>, so construct the <code>App</code> yourself — it owns heap state (surfaces, retained scrollback), so it takes an explicit <code>init</code>/<code>deinit</code> rather than the value-bundle shape of the stateless packages:</p>
+          <p>Like every zcli package, <code>ui</code> works without the framework. Outside a command, construct the <code>App</code> yourself — it owns heap state (surfaces, retained scrollback), so it takes an explicit <code>init</code>/<code>deinit</code> rather than the value-bundle shape of the stateless packages:</p>
           <div class="code">
             <div class="code-head"><span class="fname">standalone</span><span class="lang">zig</span></div>
 <pre><span class="kw">const</span> ui = <span class="fn">@import</span>(<span class="str">"ui"</span>);

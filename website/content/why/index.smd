@@ -1,6 +1,6 @@
 ---
 .title = "zcli — Why zcli",
-.description = "Why zcli exists: comptime over runtime, conventions over registration, and the measured numbers behind the batteries-included claim — binary size, dependencies, CI, and Zig version support.",
+.description = "Why zcli exists: build time over runtime, conventions over registration, and measured numbers for binary size, linked libraries, and platforms.",
 .date = @date("2026-07-05"),
 .author = "Ryan Hair",
 .layout = "why.shtml",
