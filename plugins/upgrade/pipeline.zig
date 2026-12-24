@@ -39,7 +39,7 @@ fn buildDownloadUrl(allocator: std.mem.Allocator, base: []const u8, repo: []cons
 /// `download_base` is the release-download host (`https://github.com` in
 /// production; a loopback base in tests). Factored out of `executeUpgrade` so
 /// the whole fetch→download→verify path can be driven against a fake GitHub in
-/// an integration test without a live command context.
+/// an integration test without a command context.
 pub fn downloadAndVerify(
     allocator: std.mem.Allocator,
     io: std.Io,

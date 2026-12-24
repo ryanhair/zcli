@@ -17,7 +17,7 @@
 //! const idx = try p.select(.{ .message = "Pick:", .choices = &.{"a", "b"} });
 //! ```
 //!
-//! In a zcli command, `context.prompts()` returns an instance pre-wired to the
+//! In a zcli command, `ctx.prompts()` returns an instance pre-wired to the
 //! command's streams, allocator, and theme.
 //!
 //! The line-based fallback is the default, so one command works both at a
@@ -35,7 +35,7 @@ reader: *std.Io.Reader,
 /// the index slice from `multiSelect`.
 allocator: std.mem.Allocator,
 /// Theme + terminal capabilities for styling; zcli commands carry this in
-/// `context.theme` (`context.prompts()` wires it up).
+/// `ctx.theme` (`ctx.prompts()` wires it up).
 theme: ThemeContext = default_style,
 /// Overrides interactive detection for every prompt on this instance and for
 /// `requireInteractive`. Left `null` (the default), the instance probes the
@@ -94,7 +94,7 @@ pub const StyleRef = theme_pkg.StyleRef;
 
 /// Style context used when an instance doesn't set one: the app theme (root
 /// `zcli_theme`, or the default — ADR-0020) at ANSI-16. zcli applications
-/// set `.theme = context.theme` instead, which carries the app's theme and the
+/// set `.theme = ctx.theme` instead, which carries the app's theme and the
 /// detected terminal capabilities (including NO_COLOR).
 pub const default_style: ThemeContext = .fallback;
 
@@ -144,7 +144,7 @@ pub fn isInteractive(p: Prompts) bool {
 /// question, and a command that cannot work off a terminal fails cleanly with
 /// `error.NotInteractive` instead of half-asking a pipe.
 ///
-///     const p = context.prompts();
+///     const p = ctx.prompts();
 ///     try p.requireInteractive();
 ///     const name = try p.text(.{ .message = "Name:" });
 ///

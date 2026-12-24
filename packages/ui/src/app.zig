@@ -86,8 +86,8 @@ pub const App = struct {
     pub const Mode = enum { hybrid, full_screen };
 
     /// The app-author session knobs, shared as a single embedded core between
-    /// `Options` (as `Options.session`) and `context.ui()` /
-    /// `context.uiFullScreen()`. The environment-derived fields (capability,
+    /// `Options` (as `Options.session`) and `ctx.liveUi(.{})` /
+    /// `ctx.fullScreenUi(.{})`. The environment-derived fields (capability,
     /// unicode, interactive, stdin) are wired by the context or the
     /// constructor; these are the choices left to the app author. Declared once
     /// here and embedded, so a new knob can't drift between the two structs.
@@ -141,7 +141,7 @@ pub const App = struct {
         /// or a redirected stdout swallows the cursor restore (#385).
         out_handle: ?std.Io.File.Handle = null,
         /// The app-author session knobs (sync + the full-screen input modes),
-        /// shared with `context.ui()` / `context.uiFullScreen()`.
+        /// shared with `ctx.liveUi(.{})` / `ctx.fullScreenUi(.{})`.
         session: SessionOptions = .{},
     };
 

@@ -45,7 +45,7 @@ pub const App = struct {
     tests: *std.Build.Step.Compile,
 };
 
-const bundled = [_][]const u8{ "zcli_config", "zcli_secrets", "zcli_upgrade" };
+const bundled = [_][]const u8{ "zcli_config", "zcli_upgrade" };
 
 /// Define a CLI from `src/commands/`. Installs the executable and adds the
 /// `run` and `test` steps. The version comes from build.zig.zon.
@@ -70,7 +70,11 @@ pub fn app(b: *std.Build, options: AppOptions) App {
         const expr = switch (plugin) {
             .completions => "zcli.completions",
             .config => "@import(\"zcli_config\")",
-            .secrets => "@import(\"zcli_secrets\")",
+            .secrets => blk: {
+                // Links system libraries, so only for apps that ask for it.
+                root.addImport("zcli_secrets", dep.module("zcli_secrets"));
+                break :blk "@import(\"zcli_secrets\")";
+            },
             .package, .import => |name| blk: {
                 const module = b.dependency(name, .{ .target = target, .optimize = optimize }).module("plugin");
                 module.addImport("zcli", zcli);

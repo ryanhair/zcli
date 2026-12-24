@@ -303,7 +303,7 @@ fn runRaceChild(role: []const u8) u8 {
 /// Print *why* a racing child is about to exit nonzero to its real stderr (which
 /// the parent captures and echoes), then let the caller return the exit code. The
 /// parent otherwise sees only a bare ".{ .exited = 1 }" — the whole reason CI was
-/// unexplained before. Any backend diagnostic (`context.stderr()`) already landed
+/// unexplained before. Any backend diagnostic (`ctx.stderr()`) already landed
 /// on the same stream above this line.
 fn childFail(w: *std.Io.Writer, role: []const u8, iteration: usize, e: anyerror) void {
     w.print(

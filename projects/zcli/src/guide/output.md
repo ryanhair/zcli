@@ -20,6 +20,8 @@ Color turns itself off when output is redirected or NO_COLOR is set:
 
   try zcli.theme.styled("done").success().render(ctx.stdout(), &ctx.theme);
 
+Pass `&ctx.stderr_theme` when writing to stderr.
+
 Also on the context:
 
   ctx.table().print(columns, rows)   a table fitted to the terminal

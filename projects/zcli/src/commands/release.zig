@@ -8,9 +8,9 @@ pub const meta = .{
     .args = .{ .version = "major, minor, patch, or an exact version" },
     .options = .{
         .dry_run = "Check everything and show the plan without changing anything",
-        .tests = "Run `zig build test` first",
-        .checks = "Require a clean working tree on the release branch",
-        .push = "Push the commit and tag",
+        .tests = "Skip `zig build test`",
+        .checks = "Skip the clean working tree and branch checks",
+        .push = "Keep the commit and tag on this machine",
         .sign = "Sign the tag with GPG",
         .message = .{ .short = 'm', .description = "Release notes; without this an editor opens" },
         .branch = "Branch to release from",

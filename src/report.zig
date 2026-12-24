@@ -22,7 +22,7 @@ fn writeIssues(ctx: *Context) !void {
         return;
     }
     for (ctx.issues.items) |issue| {
-        try theme.styled(@as([]const u8, "Error:")).err().render(w, &ctx.theme);
+        try theme.styled(@as([]const u8, "Error:")).err().render(w, &ctx.stderr_theme);
         try w.writeByte(' ');
         try sanitized(w, issue.message);
         try w.writeByte('\n');
@@ -69,7 +69,7 @@ fn writeFailure(ctx: *Context, f: Context.Failure) !void {
         return w.writeByte('\n');
     }
     if (f.status != 130) {
-        try theme.styled(@as([]const u8, "Error:")).err().render(w, &ctx.theme);
+        try theme.styled(@as([]const u8, "Error:")).err().render(w, &ctx.stderr_theme);
         try w.writeByte(' ');
     }
     try sanitized(w, f.message);

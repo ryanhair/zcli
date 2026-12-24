@@ -201,7 +201,7 @@ fn resolve(
 ///
 /// The diagnostic is produced here (not emitted here) so it flows through the
 /// caller's context stream rather than `std.log` — output belongs on
-/// `context.stderr()`, and a side-channel `log.err` both violates that contract
+/// `ctx.stderr()`, and a side-channel `log.err` both violates that contract
 /// and fails Zig's test runner on the error-path unit tests. `environ` recovers
 /// the offending override value for the `InvalidBackendOverride` message.
 ///

@@ -104,8 +104,13 @@ pub const Capabilities = struct {
     /// `capabilityFor` to gate color on whichever stream is actually being
     /// styled (issue #588).
     pub fn init(env: *const std.process.Environ.Map, io: std.Io) Capabilities {
+        return initFor(env, io, .stdout());
+    }
+
+    /// The same, describing output to `file`.
+    pub fn initFor(env: *const std.process.Environ.Map, io: std.Io, file: std.Io.File) Capabilities {
         const capability = TerminalCapability.detect(env);
-        const is_tty = detectTTY(io, std.Io.File.stdout());
+        const is_tty = detectTTY(io, file);
 
         return .{
             .capability = capability,

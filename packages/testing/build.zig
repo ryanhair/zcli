@@ -9,17 +9,13 @@ pub fn build(b: *std.Build) void {
     const http_dep = b.dependency("http", .{ .target = target, .optimize = optimize });
     const vterm_dep = b.dependency("vterm", .{ .target = target, .optimize = optimize });
 
-    // The subprocess/snapshot testing tier (main.zig): std-only except that its
-    // re-exported PTY tier (e2e.zig) now renders child output through vterm for
-    // frame assertions, so vterm is wired in. zcli/serde are still NOT dragged
-    // in — only vterm, and only the PTY tier uses it. The root package
+    // The subprocess/snapshot testing tier (main.zig), std-only. The root package
     // re-exports this as `zcli_testing`.
     const testing_mod = b.addModule("testing", .{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
     });
-    testing_mod.addImport("vterm", vterm_dep.module("vterm"));
 
     // Expose the PTY-based interactive harness (e2e.zig) as its own module.
     // It pulls in vterm (to render child output for frame assertions) but not
@@ -32,39 +28,32 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     e2e_mod.addImport("vterm", vterm_dep.module("vterm"));
+    e2e_mod.addImport("zcli_testing", testing_mod);
 
     const test_step = b.step("test", "Run all tests");
 
-    // Tests for the std-only tier (main.zig re-exports subprocess/snapshot/e2e).
-    const testing_test_mod = b.addModule("test-testing", .{
-        .root_source_file = b.path("src/main.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    testing_test_mod.addImport("vterm", vterm_dep.module("vterm"));
-    const testing_tests = b.addTest(.{ .root_module = testing_test_mod });
-    test_step.dependOn(&b.addRunArtifact(testing_tests).step);
-    const compile_step = b.step("test-compile", "Compile subprocess and PTY tests without running");
-    compile_step.dependOn(&testing_tests.step);
-
-    // Linux consumers may link libc even though the PTY tier does not need it.
-    // Compile and run the same subprocess/PTY suite against that ABI too.
-    const libc_compile_step = b.step("test-libc-compile", "Compile libc-linked subprocess and PTY tests without running");
-    const libc_step = b.step("test-libc", "Run subprocess and PTY tests with libc");
-    if (target.result.os.tag == .linux or target.result.os.tag == .macos) {
-        const libc_mod = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
+    // Linux consumers may link libc even though neither module needs it, so the
+    // same tests also run against that ABI.
+    const compile_step = b.step("test-compile", "Compile subprocess and terminal tests without running");
+    const libc_compile_step = b.step("test-libc-compile", "Compile libc-linked subprocess and terminal tests without running");
+    const libc_step = b.step("test-libc", "Run subprocess and terminal tests with libc");
+    for ([_][]const u8{ "src/main.zig", "src/e2e.zig" }) |root| for ([_]bool{ false, true }) |libc| {
+        if (libc and target.result.os.tag != .linux and target.result.os.tag != .macos) continue;
+        const tests = b.addTest(.{ .root_module = b.createModule(.{
+            .root_source_file = b.path(root),
             .target = target,
             .optimize = optimize,
-            .link_libc = true,
-        });
-        libc_mod.addImport("vterm", vterm_dep.module("vterm"));
-        const libc_tests = b.addTest(.{ .root_module = libc_mod });
-        libc_compile_step.dependOn(&libc_tests.step);
-        const libc_run = b.addRunArtifact(libc_tests);
-        libc_step.dependOn(&libc_run.step);
-        test_step.dependOn(&libc_run.step);
-    }
+            .link_libc = if (libc) true else null,
+            .imports = &.{
+                .{ .name = "vterm", .module = vterm_dep.module("vterm") },
+                .{ .name = "zcli_testing", .module = testing_mod },
+            },
+        }) });
+        const run = b.addRunArtifact(tests);
+        test_step.dependOn(&run.step);
+        (if (libc) libc_compile_step else compile_step).dependOn(&tests.step);
+        if (libc) libc_step.dependOn(&run.step);
+    };
 
     // Real-socket tests for the loopback HTTP fixture, in their own binary built
     // ReleaseSafe. Same two reasons as core's http_loopback_test.zig: isolated,

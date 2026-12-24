@@ -55,7 +55,7 @@ allocator: std.mem.Allocator,
 /// Theme + terminal capabilities for styling (spinner via the theme's
 /// `progress.spinner` token, bars via `progress.bar_fill`/`bar_empty`, result
 /// symbols via the palette's success/err/warning/info roles); zcli commands
-/// carry this in `context.theme` (`context.progress()` wires it up).
+/// carry this in `ctx.theme` (`context.progress()` wires it up).
 theme: ThemeContext = .fallback,
 
 const std = @import("std");
@@ -188,7 +188,7 @@ pub const SpinnerConfig = struct {
 /// prevents: put a mutex inside `std.Io.Writer` (a lock on the hot path of
 /// every write in the framework, for a hazard that exists only while a spinner
 /// is live), or have the Spinner swap the context's stderr for a trap sink
-/// while it runs (which makes a mid-spinner `context.fail(...)` — a real thing
+/// while it runs (which makes a mid-spinner `ctx.fail(...)` — a real thing
 /// commands do — *lose* its message instead of interleaving it). A
 /// detect-and-complain variant needs the writer to carry an "owned by" flag
 /// only this package sets: the same coupling in a thinner disguise. The

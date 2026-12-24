@@ -3,13 +3,12 @@ const builtin = @import("builtin");
 const posix = std.posix;
 const conpty = @import("conpty.zig");
 const vterm = @import("vterm");
-const snapshot = @import("snapshot.zig");
-const runner = @import("runner.zig");
+const testing_mod = @import("zcli_testing");
 
 /// How a child process terminated (exited / signaled / unknown). Shared with the
 /// integration tier so both surface signal deaths as `128 + signum` rather than
-/// collapsing them to exit code 1. See `runner.Termination`.
-pub const Termination = runner.Termination;
+/// collapsing them to exit code 1. See `testing_mod.Termination`.
+pub const Termination = testing_mod.Termination;
 
 /// Interactive testing support for CLIs that require user input.
 ///
@@ -1856,7 +1855,7 @@ fn assertFrameSnapshot(
     const framed = try screen.getAllLines(allocator);
     defer allocator.free(framed);
 
-    const masked = try snapshot.maskDynamicContent(allocator, framed);
+    const masked = try testing_mod.maskDynamicContent(allocator, framed);
     defer allocator.free(masked);
 
     const dir = "tests/snapshots/e2e";

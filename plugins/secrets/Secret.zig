@@ -13,8 +13,8 @@
 //! Returning this wrapper instead makes the wipe the obvious thing to write:
 //!
 //! ```zig
-//! var token = (try context.plugins.zcli_secrets.get("token")) orelse
-//!     return context.fail("not logged in", .{});
+//! var token = (try ctx.plugin(Secrets).get("token")) orelse
+//!     return ctx.fail("not logged in", .{});
 //! defer token.deinit();
 //! // ... use token.bytes ...
 //! ```

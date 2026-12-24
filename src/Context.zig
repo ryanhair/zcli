@@ -20,7 +20,10 @@ environ: *const std.process.Environ.Map,
 app: *const schema.App,
 /// The routed command.
 command: *const schema.Command,
+/// Colors for stdout.
 theme: theme_pkg.ThemeContext,
+/// Colors for stderr, which may be redirected separately.
+stderr_theme: theme_pkg.ThemeContext,
 /// The user asked for machine-readable output.
 json: bool = false,
 
@@ -111,7 +114,7 @@ pub fn prompts(self: *Context) Prompts {
 
 /// Spinners and progress bars, on stderr.
 pub fn progress(self: *Context) Progress {
-    return .{ .writer = self.stderr(), .io = self.io, .allocator = self.allocator, .theme = self.theme };
+    return .{ .writer = self.stderr(), .io = self.io, .allocator = self.allocator, .theme = self.stderr_theme };
 }
 
 /// Static tables: fitted to a terminal, full width when redirected.

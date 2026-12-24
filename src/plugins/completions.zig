@@ -10,7 +10,7 @@ pub const meta = .{ .name = "completions" };
 pub const commands = .{ .completions = struct {
     pub const meta = .{
         .description = "Print a shell completion script",
-        .examples = &.{ "completions zsh > ~/.zfunc/_myapp", "completions fish | source", "completions powershell | Out-String | Invoke-Expression" },
+        .examples = &.{ "completions zsh > ~/.zfunc/_<app>", "completions fish | source", "completions powershell | Out-String | Invoke-Expression" },
         .args = .{ .shell = "Shell to generate for" },
     };
     pub const Args = struct { shell: enum { bash, zsh, fish, powershell } };

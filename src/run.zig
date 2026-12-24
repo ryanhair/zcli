@@ -58,10 +58,8 @@ pub fn invoke(app: *const schema.App, invocation: Invocation) u8 {
         .environ = invocation.environ,
         .app = app,
         .command = &parse.root_group,
-        .theme = .{ .caps = if (invocation.stdio.captured)
-            .{ .capability = .no_color, .is_tty = false, .color_enabled = false }
-        else
-            theme_pkg.Capabilities.init(invocation.environ, invocation.io) },
+        .theme = themeFor(invocation, .stdout()),
+        .stderr_theme = themeFor(invocation, .stderr()),
         .stdio = invocation.stdio,
     };
     const status = lifecycle(&ctx, invocation.argv) catch |err| report.failure(&ctx, err, @errorReturnTrace());
@@ -74,6 +72,11 @@ pub fn invoke(app: *const schema.App, invocation: Invocation) u8 {
         return Status.failed;
     };
     return status;
+}
+
+fn themeFor(invocation: Invocation, file: std.Io.File) theme_pkg.ThemeContext {
+    if (invocation.stdio.captured) return .{ .caps = .{ .capability = .no_color, .is_tty = false, .color_enabled = false } };
+    return .{ .caps = .initFor(invocation.environ, invocation.io, file) };
 }
 
 fn lifecycle(ctx: *Context, raw_argv: []const []const u8) !u8 {

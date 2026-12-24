@@ -18,7 +18,7 @@ A full-screen app reads input too:
 
   var app = try ctx.fullScreenUi(.{ .mouse = true });
   defer app.deinit();
-  try app.run(ctx.io, &state, 250, view, update);
+  try app.run(ctx.io, &state, 250, view, update, null);
 
   fn update(state: *State, event: ?ui.Event) !ui.Flow {
       const e = event orelse return .keep; // null is the 250 ms tick
