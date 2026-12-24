@@ -1,0 +1,12 @@
+.{
+    .name = .tasks,
+    .version = "0.1.0",
+    .fingerprint = 0x50586597eda7ba80,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        .zcli = .{ .path = "../.." },
+        .zcli_config = .{ .path = "../../packages/config" },
+        .zcli_docs = .{ .path = "../../packages/docs" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

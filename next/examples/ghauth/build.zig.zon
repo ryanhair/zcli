@@ -1,0 +1,12 @@
+.{
+    .name = .ghauth,
+    .version = "0.1.0",
+    .fingerprint = 0xd4ebcd88879281d6,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        .zcli = .{ .path = "../.." },
+        .zcli_secrets = .{ .path = "../../packages/secrets" },
+        .zcli_http = .{ .path = "../../packages/http" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

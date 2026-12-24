@@ -1,0 +1,7 @@
+.{
+    .name = .zcli_process,
+    .version = "0.0.1",
+    .fingerprint = 0xd0f2aa402fdfcf44,
+    .minimum_zig_version = "0.16.0",
+    .paths = .{ "build.zig", "build.zig.zon" },
+}
