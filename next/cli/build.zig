@@ -5,7 +5,7 @@ pub fn build(b: *std.Build) void {
     _ = zcli.app(b, .{
         .name = "zcli",
         .description = "Create and work on zcli apps",
-        .plugins = &.{.completions},
+        .plugins = &.{ .completions, .{ .import = "zcli_upgrade" } },
         .external_commands = true,
     });
 }

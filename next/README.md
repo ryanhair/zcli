@@ -9,6 +9,7 @@ cd next && zig build test                       # framework
 cd next/examples/tasks && zig build test docs   # ported example
 cd next/examples/ghauth && zig build test         # secrets + http example
 cd next/packages/secrets && zig build test        # platform backends
+cd next/packages/upgrade && zig build test        # download, verify, install
 cd next/cli && zig build && ./zig-out/bin/zcli init myapp --zcli ..
 ```
 
@@ -55,13 +56,19 @@ missing plugin a compile error and lets a command be tested alone.
 | `packages/config` | A plugin that supplies option values |
 | `packages/docs` | A tool built only on `--schema` |
 | `packages/secrets` | A plugin with native libraries, per-OS code, and subprocesses |
-| `packages/process`, `packages/http` | Libraries with no framework dependency |
+| `packages/upgrade` | A plugin with settings; signed self-upgrade from GitHub releases |
+| `packages/process`, `packages/http`, `packages/paths` | Libraries with no framework dependency |
 
-`secrets`, `process`, and `http` build the existing source files in place from
+`secrets`, `upgrade`, `process`, `http`, and `paths` build the existing source files in place from
 `../packages/core`, so nothing is duplicated; a real split would move them. A
 package links its own native libraries in its own `build.zig`, and an app gets
 them by importing it. In test builds `secrets` uses an in-memory store, so
-tests never touch real credentials.
+tests never touch real credentials; `upgrade` likewise only talks to a server
+and replaces a file that the test names.
+
+A plugin that needs settings is listed as `.{ .import = "zcli_upgrade" }` and
+configured in a file under `src/plugins/`, in plain Zig; see
+`cli/src/plugins/upgrade.zig`.
 
 A plugin method returns its own errors with `ctx.failAs(err, ...)`: the message
 is shown if the command passes the error on, and dropped if the command handles
@@ -69,7 +76,7 @@ it.
 
 ## Not ported
 
-Upgrade and `paths`; TOML and YAML config;
+The upgrade plugin's custom command name and notice text; TOML and YAML config;
 PowerShell completion; `zcli add`/`mv`/`rm`/`dev`; stdin (`-`) options; response
 files; per-command plugin config; app-wide failure policy; the Windows UTF-8
 console setup.

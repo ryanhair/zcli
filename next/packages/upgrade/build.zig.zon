@@ -1,0 +1,11 @@
+.{
+    .name = .zcli_upgrade,
+    .version = "0.0.1",
+    .fingerprint = 0xe189c6cc63161b3f,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        .zcli_http = .{ .path = "../http" },
+        .zcli_paths = .{ .path = "../paths" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

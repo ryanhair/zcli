@@ -7,6 +7,11 @@ pub const Plugin = union(enum) {
     /// A dependency in build.zig.zon that exposes a module named "plugin".
     /// Commands import it by the same name.
     package: []const u8,
+    /// The same, but only made importable. For a plugin that needs settings,
+    /// which a file in `src/plugins/` supplies:
+    ///
+    ///     pub const plugin = @import("zcli_upgrade").with(.{ .repo = "me/app", ... });
+    import: []const u8,
 };
 
 pub const AppOptions = struct {
@@ -45,11 +50,11 @@ pub fn app(b: *std.Build, options: AppOptions) App {
     var plugins: std.ArrayList(generate.PluginImport) = .empty;
     for (options.plugins) |plugin| switch (plugin) {
         .completions => plugins.append(b.allocator, .{ .expr = "zcli.completions" }) catch @panic("OOM"),
-        .package => |name| {
+        .package, .import => |name| {
             const module = b.dependency(name, .{ .target = target, .optimize = optimize }).module("plugin");
             module.addImport("zcli", zcli);
             root.addImport(name, module);
-            plugins.append(b.allocator, .{ .expr = b.fmt("@import(\"{s}\")", .{name}) }) catch @panic("OOM");
+            if (plugin == .package) plugins.append(b.allocator, .{ .expr = b.fmt("@import(\"{s}\")", .{name}) }) catch @panic("OOM");
         },
     };
     writeGenerated(b, .{

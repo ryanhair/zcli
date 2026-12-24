@@ -12,6 +12,7 @@ pub const Field = schema.Field;
 pub const Candidate = schema.Candidate;
 pub const Resolved = schema.Resolved;
 pub const theme = @import("theme");
+pub const Progress = @import("progress");
 pub const testing = @import("testing.zig");
 pub const completions = @import("plugins/completions.zig");
 

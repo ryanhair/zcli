@@ -79,8 +79,12 @@ pub fn group(comptime path: []const u8) schema.Command {
 ///     pub const Options = struct { profile: []const u8 = "default" };
 ///     pub fn init(options: Options, ctx: *zcli.Context) !@This()
 ///
+/// A file may instead hold `pub const plugin = <type>`, usually a type
+/// returned by a package's `with(settings)`.
+///
 /// A plugin without `Options` has `init(ctx)`. Add any of `deinit`, `resolve`, `before`, `after`, `commands`, `meta`.
-pub fn plugin(comptime P: type) schema.Plugin {
+pub fn plugin(comptime File: type) schema.Plugin {
+    const P = if (@hasDecl(File, "plugin")) File.plugin else File;
     @setEvalBranchQuota(quota);
     const where = "plugin '" ++ @typeName(P) ++ "': ";
     const meta = if (@hasDecl(P, "meta")) P.meta else .{};
