@@ -1,7 +1,6 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
-const store = @import("store");
+const store = @import("../../store.zig");
 const themed = zcli.theme.styled;
 
 pub const meta = .{
@@ -15,19 +14,17 @@ pub const Args = struct {
 };
 pub const Options = struct {};
 
-pub fn execute(args: Args, _: Options, context: *Context) !void {
-    const allocator = context.allocator;
-    var parsed = try store.load(allocator, context.io);
-    defer parsed.deinit();
-    var data = parsed.value;
+pub fn execute(args: Args, _: Options, ctx: *zcli.Context) !void {
+    const allocator = ctx.allocator;
+    var data = try store.load(ctx);
 
     const name = if (args.name) |n| n else blk: {
-        const p = context.prompts();
+        const p = ctx.prompts();
         break :blk p.text(.{
             .message = "Sprint name:",
             .default = try std.fmt.allocPrint(allocator, "Sprint {d}", .{data.sprints.len + 1}),
         }) catch |err| switch (err) {
-            error.EndOfStream => return context.fail("sprint create requires an interactive terminal (stdin closed).", .{}),
+            error.EndOfStream => return ctx.fail("sprint create requires an interactive terminal (stdin closed).", .{}),
             else => return err,
         };
     };
@@ -37,8 +34,8 @@ pub fn execute(args: Args, _: Options, context: *Context) !void {
     try sprints.appendSlice(allocator, data.sprints);
     try sprints.append(allocator, name);
     data.sprints = sprints.items;
-    try store.save(allocator, context.io, data);
+    try store.save(ctx, data);
 
-    try themed("✔").success().render(context.stdout(), &context.theme);
-    try context.stdout().print(" Created sprint: {s}\n", .{name});
+    try themed("✔").success().render(ctx.stdout(), &ctx.theme);
+    try ctx.stdout().print(" Created sprint: {s}\n", .{name});
 }

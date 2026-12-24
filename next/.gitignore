@@ -1,2 +1,0 @@
-# Written by zcli.app() on every `zig build`.
-*.gen.zig

@@ -1,7 +1,6 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
-const store = @import("store");
+const store = @import("../../store.zig");
 const themed = zcli.theme.styled;
 
 pub const meta = .{
@@ -12,21 +11,19 @@ pub const meta = .{
 pub const Args = struct {};
 pub const Options = struct {};
 
-pub fn execute(_: Args, _: Options, context: *Context) !void {
-    const allocator = context.allocator;
-    var parsed = try store.load(allocator, context.io);
-    defer parsed.deinit();
+pub fn execute(_: Args, _: Options, ctx: *zcli.Context) !void {
+    const loaded = try store.load(ctx);
 
-    if (parsed.value.sprints.len == 0) {
-        try context.stdout().writeAll("No sprints yet. Run 'tasks sprint create' to create one.\n");
+    if (loaded.sprints.len == 0) {
+        try ctx.stdout().writeAll("No sprints yet. Run 'tasks sprint create' to create one.\n");
         return;
     }
 
-    try context.stdout().writeAll("\n  ");
-    try themed("Sprints").bold().render(context.stdout(), &context.theme);
-    try context.stdout().writeAll("\n\n");
-    for (parsed.value.sprints, 1..) |sprint, i| {
-        try context.stdout().print("  {d}. {s}\n", .{ i, sprint });
+    try ctx.stdout().writeAll("\n  ");
+    try themed("Sprints").bold().render(ctx.stdout(), &ctx.theme);
+    try ctx.stdout().writeAll("\n\n");
+    for (loaded.sprints, 1..) |sprint, i| {
+        try ctx.stdout().print("  {d}. {s}\n", .{ i, sprint });
     }
-    try context.stdout().writeAll("\n");
+    try ctx.stdout().writeAll("\n");
 }

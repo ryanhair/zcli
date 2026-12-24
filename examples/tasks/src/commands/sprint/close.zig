@@ -1,7 +1,6 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
-const store = @import("store");
+const store = @import("../../store.zig");
 const themed = zcli.theme.styled;
 
 pub const meta = .{
@@ -12,18 +11,16 @@ pub const meta = .{
 pub const Args = struct {};
 pub const Options = struct {};
 
-pub fn execute(_: Args, _: Options, context: *Context) !void {
-    const allocator = context.allocator;
-    var parsed = try store.load(allocator, context.io);
-    defer parsed.deinit();
-    var data = parsed.value;
+pub fn execute(_: Args, _: Options, ctx: *zcli.Context) !void {
+    const allocator = ctx.allocator;
+    var data = try store.load(ctx);
 
     if (data.sprints.len == 0) {
-        try context.stdout().writeAll("No sprints to close.\n");
+        try ctx.stdout().writeAll("No sprints to close.\n");
         return;
     }
 
-    const p = context.prompts();
+    const p = ctx.prompts();
 
     const idx = try p.select(.{
         .message = "Close which sprint?",
@@ -38,8 +35,8 @@ pub fn execute(_: Args, _: Options, context: *Context) !void {
         if (i != idx) try remaining.append(allocator, s);
     }
     data.sprints = remaining.items;
-    try store.save(allocator, context.io, data);
+    try store.save(ctx, data);
 
-    try themed("✔").success().render(context.stdout(), &context.theme);
-    try context.stdout().print(" Closed sprint: {s}\n", .{name});
+    try themed("✔").success().render(ctx.stdout(), &ctx.theme);
+    try ctx.stdout().print(" Closed sprint: {s}\n", .{name});
 }

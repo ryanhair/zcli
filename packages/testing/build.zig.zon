@@ -5,7 +5,7 @@
     .minimum_zig_version = "0.16.0",
 
     .dependencies = .{
-        .zcli_core = .{ .path = "../core" },
+        .http = .{ .path = "../http" },
         .vterm = .{ .path = "../vterm" },
     },
 

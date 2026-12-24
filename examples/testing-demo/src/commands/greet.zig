@@ -1,7 +1,6 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const greeting = @import("greeting");
-const Context = @import("command_registry").Context;
+const greeting = @import("../greeting.zig");
 
 pub const meta = .{
     .description = "Print a greeting",
@@ -15,37 +14,19 @@ pub const meta = .{
 pub const Args = struct { name: []const u8 };
 pub const Options = struct { loud: bool = false };
 
-pub fn execute(args: Args, options: Options, context: *Context) !void {
-    // The wording lives in the `greeting` shared module, which carries its own
-    // tests — `addCommandTests` runs those alongside the command tests below.
-    const text = try greeting.render(context.allocator, args.name, options.loud);
-    try context.stdout().print("{s}\n", .{text});
+pub fn execute(args: Args, options: Options, ctx: *zcli.Context) !void {
+    const text = try greeting.render(ctx.allocator, args.name, options.loud);
+    try ctx.stdout().print("{s}\n", .{text});
 }
 
-// ---------------------------------------------------------------------------
-// Unit tier (`zcli-testing`'s `runCommand`): the exact idiom `addCommandTests`
-// wires up for every command file — `@This()` is `greet` itself, and
-// `runCommand` derives the right `TestContext` from `execute`'s signature.
-// ---------------------------------------------------------------------------
+// In process, through the same parsing and lifecycle as the real binary.
+test "greets, loudly on request" {
+    const plain = try zcli.testing.run(@This(), .{ .argv = &.{"world"} });
+    defer plain.deinit();
+    try std.testing.expectEqual(0, plain.status);
+    try std.testing.expectEqualStrings("Hello, world!\n", plain.stdout);
 
-test "greet prints a friendly hello" {
-    const testing = @import("zcli-testing");
-
-    var result = try testing.runCommand(@This(), .{ .args = .{ .name = "world" } });
-    defer result.deinit();
-
-    try std.testing.expect(result.success);
-    try std.testing.expectEqualStrings("Hello, world!\n", result.stdout);
-}
-
-test "greet --loud shouts" {
-    const testing = @import("zcli-testing");
-
-    var result = try testing.runCommand(@This(), .{
-        .args = .{ .name = "world" },
-        .options = .{ .loud = true },
-    });
-    defer result.deinit();
-
-    try std.testing.expectEqualStrings("HELLO, WORLD!\n", result.stdout);
+    const loud = try zcli.testing.run(@This(), .{ .argv = &.{ "world", "--loud" } });
+    defer loud.deinit();
+    try std.testing.expectEqualStrings("HELLO, WORLD!\n", loud.stdout);
 }

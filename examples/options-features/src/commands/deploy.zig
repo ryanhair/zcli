@@ -1,8 +1,7 @@
 const std = @import("std");
 const zcli = @import("zcli");
-pub const Duration = @import("deployment").Duration;
-const Zone = @import("deployment").Zone;
-const Context = @import("command_registry").Context;
+pub const Duration = @import("_deployment.zig").Duration;
+const Zone = @import("_deployment.zig").Zone;
 
 pub const meta = .{
     .description = "Deploy a service (demonstrates required options, array options, a validate hook, and a custom parse type)",
@@ -51,8 +50,8 @@ fn validateReplicas(n: u32) ?[]const u8 {
     return null;
 }
 
-pub fn execute(args: Args, options: Options, context: *Context) !void {
-    const stdout = context.stdout();
+pub fn execute(args: Args, options: Options, ctx: *zcli.Context) !void {
+    const stdout = ctx.stdout();
     try stdout.print("Deploying '{s}' to {s} ({d} replicas, timeout {d}s)\n", .{
         args.name,
         options.region,

@@ -18,3 +18,4 @@ docs/internal/
 **/docs/markdown/
 **/docs/man/
 .wrangler/
+*.gen.zig

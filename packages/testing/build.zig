@@ -5,10 +5,8 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    // Dependencies — only the unit-testing tier (in-process command execution)
-    // needs the zcli core module (Stdio, TestContext) and vterm (rendered-output
-    // assertions). The subprocess/snapshot and PTY tiers are std-only.
-    const zcli_dep = b.dependency("zcli_core", .{ .target = target, .optimize = optimize });
+    // vterm renders terminal output for assertions; http is only for an example.
+    const http_dep = b.dependency("http", .{ .target = target, .optimize = optimize });
     const vterm_dep = b.dependency("vterm", .{ .target = target, .optimize = optimize });
 
     // The subprocess/snapshot testing tier (main.zig): std-only except that its
@@ -23,25 +21,11 @@ pub fn build(b: *std.Build) void {
     });
     testing_mod.addImport("vterm", vterm_dep.module("vterm"));
 
-    // The in-process unit-testing tier (unit.zig): `runCommand` executes a
-    // command's execute() without a subprocess, so it needs zcli (Stdio,
-    // TestContext) and vterm (rendered-output assertions). Split into its own
-    // module so subprocess/PTY-only consumers don't pay for those deps. The root
-    // package re-exports this as `zcli_testing_unit`, and `addCommandTests` wires
-    // it into scaffolded command tests under the import name `zcli-testing`.
-    const unit_mod = b.addModule("unit", .{
-        .root_source_file = b.path("src/unit.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    unit_mod.addImport("zcli", zcli_dep.module("zcli"));
-    unit_mod.addImport("vterm", vterm_dep.module("vterm"));
-
     // Expose the PTY-based interactive harness (e2e.zig) as its own module.
     // It pulls in vterm (to render child output for frame assertions) but not
     // zcli/serde, so CLI projects can drive a real TTY in their e2e tests
     // without the rest of the testing tier. The root package re-exports this as
-    // `testing_e2e`.
+    // `zcli_testing_terminal`.
     const e2e_mod = b.addModule("e2e", .{
         .root_source_file = b.path("src/e2e.zig"),
         .target = target,
@@ -82,17 +66,6 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&libc_run.step);
     }
 
-    // Tests for the unit tier (needs zcli/vterm).
-    const unit_test_mod = b.addModule("test-unit", .{
-        .root_source_file = b.path("src/unit.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    unit_test_mod.addImport("zcli", zcli_dep.module("zcli"));
-    unit_test_mod.addImport("vterm", vterm_dep.module("vterm"));
-    const unit_tests = b.addTest(.{ .root_module = unit_test_mod });
-    test_step.dependOn(&b.addRunArtifact(unit_tests).step);
-
     // Real-socket tests for the loopback HTTP fixture, in their own binary built
     // ReleaseSafe. Same two reasons as core's http_loopback_test.zig: isolated,
     // the round-trips run once instead of riding into every consumer's build of
@@ -113,20 +86,8 @@ pub fn build(b: *std.Build) void {
     // examples` compiles and runs them exactly the way a consumer would, so they
     // double as living documentation that can't silently rot. Each example is
     // its own test root importing only the tier it demonstrates, under the same
-    // alias a real project uses (`zcli-testing` / `testing_e2e`).
+    // alias a real project uses (`zcli-testing` / `zcli_testing_terminal`).
     const examples_step = b.step("examples", "Run the example tests (one per tier)");
-
-    // Unit tier: `runCommand`. Imports the in-process tier as `zcli-testing`
-    // (the scaffolded alias) plus `zcli` for TestContext.
-    const unit_example_mod = b.createModule(.{
-        .root_source_file = b.path("examples/unit_example.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    unit_example_mod.addImport("zcli-testing", unit_mod);
-    unit_example_mod.addImport("zcli", zcli_dep.module("zcli"));
-    const unit_example_tests = b.addTest(.{ .root_module = unit_example_mod });
-    examples_step.dependOn(&b.addRunArtifact(unit_example_tests).step);
 
     // Integration/snapshot tier: `runSubprocess`, `expectSnapshot`. Std-only, so
     // the `zcli-testing` alias here points at the subprocess/snapshot module.
@@ -139,9 +100,9 @@ pub fn build(b: *std.Build) void {
     const snapshot_example_tests = b.addTest(.{ .root_module = snapshot_example_mod });
     examples_step.dependOn(&b.addRunArtifact(snapshot_example_tests).step);
 
-    // HTTP fixture: `HttpFixture` driven by a real `zcli.http` adapter, which is
+    // HTTP fixture: `HttpFixture` driven by a real `http` adapter, which is
     // what makes it an honest sample of the tier's intended use — so this one
-    // example imports `zcli` alongside `zcli-testing`. Built ReleaseSafe for the
+    // example imports `http` alongside `zcli-testing`. Built ReleaseSafe for the
     // same Windows reason as the fixture's own tests above.
     const http_fixture_example_mod = b.createModule(.{
         .root_source_file = b.path("examples/http_fixture_example.zig"),
@@ -149,18 +110,18 @@ pub fn build(b: *std.Build) void {
         .optimize = .ReleaseSafe,
     });
     http_fixture_example_mod.addImport("zcli-testing", testing_mod);
-    http_fixture_example_mod.addImport("zcli", zcli_dep.module("zcli"));
+    http_fixture_example_mod.addImport("http", http_dep.module("http"));
     const http_fixture_example_tests = b.addTest(.{ .root_module = http_fixture_example_mod });
     examples_step.dependOn(&b.addRunArtifact(http_fixture_example_tests).step);
 
     // E2E (PTY) tier: `InteractiveScript` + `runInteractive`. Std-only harness,
-    // imported as `testing_e2e`.
+    // imported as `zcli_testing_terminal`.
     const e2e_example_mod = b.createModule(.{
         .root_source_file = b.path("examples/e2e_example.zig"),
         .target = target,
         .optimize = optimize,
     });
-    e2e_example_mod.addImport("testing_e2e", e2e_mod);
+    e2e_example_mod.addImport("zcli_testing_terminal", e2e_mod);
     const e2e_example_tests = b.addTest(.{ .root_module = e2e_example_mod });
     examples_step.dependOn(&b.addRunArtifact(e2e_example_tests).step);
 

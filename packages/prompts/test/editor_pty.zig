@@ -1,5 +1,5 @@
 const std = @import("std");
-const harness = @import("testing_e2e");
+const harness = @import("zcli_testing_terminal");
 const fixture = @import("editor_fixture_path").path;
 
 test "editor operation attaches terminal independently of redirected stdout" {

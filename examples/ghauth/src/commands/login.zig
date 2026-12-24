@@ -1,34 +1,18 @@
-const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
+const secrets = @import("zcli_secrets");
 
 pub const meta = .{
-    .description = "Store your GitHub token (read from $GITHUB_TOKEN)",
+    .description = "Store your GitHub token, read from $GITHUB_TOKEN",
     .examples = &.{"login"},
 };
-
+pub const uses = .{secrets};
 pub const Args = struct {};
 pub const Options = struct {};
 
-pub fn execute(_: Args, _: Options, context: *Context) !void {
-    const stderr = context.stderr();
-
-    // The auth flow that *produces* a credential is freeform command code, not a
-    // framework feature (ADR-0003). Here it's just reading an env var — kept out
-    // of argv so the token never lands in the user's shell history. A real CLI
-    // might instead run an OAuth device-code flow and end up with a token here.
-    const token = context.environ.get("GITHUB_TOKEN") orelse {
-        try stderr.print("Error: set GITHUB_TOKEN to a personal access token, then run `ghauth login`.\n", .{});
-        return error.MissingToken;
-    };
-    if (token.len == 0) {
-        try stderr.print("Error: GITHUB_TOKEN is set but empty.\n", .{});
-        return error.MissingToken;
-    }
-
-    // zcli_secrets only stores/reads the opaque credential — it puts it in the
-    // OS keychain, never a plaintext file.
-    try context.plugins.zcli_secrets.set("token", token);
-
-    try context.stdout().print("Saved your GitHub token to the OS keychain. Try `ghauth whoami`.\n", .{});
+pub fn execute(_: Args, _: Options, ctx: *zcli.Context) !void {
+    // From the environment, so the token never lands in shell history.
+    const token = ctx.environ.get("GITHUB_TOKEN") orelse "";
+    if (token.len == 0) return ctx.fail("set GITHUB_TOKEN to a personal access token, then run 'ghauth login'", .{});
+    try ctx.plugin(secrets).set("token", token);
+    try ctx.stdout().writeAll("Saved your GitHub token. Try 'ghauth whoami'.\n");
 }

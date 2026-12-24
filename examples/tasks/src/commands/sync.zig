@@ -1,6 +1,5 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
 
 pub const meta = .{
     .description = "Sync tasks with remote server",
@@ -10,9 +9,9 @@ pub const meta = .{
 pub const Args = struct {};
 pub const Options = struct {};
 
-pub fn execute(_: Args, _: Options, context: *Context) !void {
-    const io = context.io;
-    var spinner = try context.progress().spinner(.{ .style = .dots });
+pub fn execute(_: Args, _: Options, ctx: *zcli.Context) !void {
+    const io = ctx.io;
+    var spinner = try ctx.progress().spinner(.{ .style = .dots });
     spinner.start("Connecting to server...");
 
     io.sleep(.{ .nanoseconds = 500 * std.time.ns_per_ms }, .awake) catch {};

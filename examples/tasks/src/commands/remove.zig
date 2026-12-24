@@ -1,54 +1,36 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
-const store = @import("store");
+const store = @import("../store.zig");
 const themed = zcli.theme.styled;
 
 pub const meta = .{
     .description = "Remove a task",
     .examples = &.{ "remove 1", "rm 3" },
-    .args = .{ .id = "Task ID" },
+    .args = .{ .id = .{ .description = "Task ID", .complete = store.completeId } },
+    .options = .{ .yes = .{ .short = 'y', .description = "Remove without asking" } },
     .aliases = &.{"rm"},
 };
 
 pub const Args = struct { id: u32 };
-pub const Options = struct {};
+pub const Options = struct { yes: bool = false };
 
-pub fn execute(args: Args, _: Options, context: *Context) !void {
-    const allocator = context.allocator;
-    var parsed = try store.load(allocator, context.io);
-    defer parsed.deinit();
-    var data = parsed.value;
+pub fn execute(args: Args, options: Options, ctx: *zcli.Context) !void {
+    var data = try store.load(ctx);
+    const task = try store.require(ctx, data, args.id);
 
-    const task = store.findById(data.tasks, args.id) orelse {
-        try context.stderr().print("Error: Task #{d} not found\n", .{args.id});
-        return;
-    };
-
-    const p = context.prompts();
-
-    const msg = try std.fmt.allocPrint(allocator, "Remove task #{d}: {s}?", .{ task.id, task.title });
-    defer allocator.free(msg);
-
-    const confirmed = p.confirm(.{
-        .message = msg,
-        .default = false,
-    }) catch true; // Default to yes on non-interactive
-
-    if (!confirmed) {
-        try context.stdout().writeAll("Cancelled.\n");
-        return;
+    if (!options.yes) {
+        const message = try std.fmt.allocPrint(ctx.allocator, "Remove task #{d}: {s}?", .{ task.id, task.title });
+        if (!try ctx.prompts().confirm(.{ .message = message, .default = false }))
+            return ctx.stdout().writeAll("Cancelled.\n");
     }
 
-    // Filter out the task
-    var remaining = std.ArrayList(store.Task).empty;
-    defer remaining.deinit(allocator);
+    var remaining: std.ArrayList(store.Task) = .empty;
     for (data.tasks) |t| {
-        if (t.id != args.id) try remaining.append(allocator, t);
+        if (t.id != args.id) try remaining.append(ctx.allocator, t);
     }
     data.tasks = remaining.items;
-    try store.save(allocator, context.io, data);
+    try store.save(ctx, data);
 
-    try themed("✖").err().render(context.stdout(), &context.theme);
-    try context.stdout().print(" Removed task #{d}\n", .{args.id});
+    try themed("✖").err().render(ctx.stdout(), &ctx.theme);
+    try ctx.stdout().print(" Removed task #{d}\n", .{args.id});
 }
