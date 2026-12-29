@@ -35,8 +35,15 @@ const Broken = struct {
     }
 };
 
-const asset = "demo-" ++ @tagName(builtin.cpu.arch) ++ "-" ++ @tagName(builtin.os.tag);
-const new_binary = "#!/bin/sh\nexit 3\n"; // Any exit status counts as running.
+const asset = "demo-" ++ @tagName(builtin.cpu.arch) ++ "-" ++ @tagName(builtin.os.tag) ++ if (builtin.os.tag == .windows) ".exe" else "";
+
+/// A program small enough to serve. Any exit status counts as running.
+fn newBinary(a: std.mem.Allocator) ![]const u8 {
+    if (builtin.os.tag != .windows) return "#!/bin/sh\nexit 3\n";
+    const root = try testing.environ.getAlloc(a, "SystemRoot");
+    const path = try std.fs.path.join(a, &.{ root, "System32", "hostname.exe" });
+    return std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 20));
+}
 const old_binary = "the old binary";
 
 /// A release server, and a folder holding the "installed" binary.
@@ -45,7 +52,10 @@ const Fixture = struct {
     tmp: testing.TmpDir,
     listener: std.Io.net.Server,
     serving: std.Io.Future(void),
-    binary: []const u8 = new_binary,
+    /// What the release holds.
+    new_binary: []const u8,
+    /// What the server sends.
+    binary: []const u8,
     checksums: []const u8,
     signature: ?[]const u8,
     releases: []const u8 =
@@ -55,10 +65,12 @@ const Fixture = struct {
     requests: u32 = 0,
 
     fn init(self: *Fixture, signed_tag: []const u8) !void {
-        self.* = .{ .arena = .init(testing.allocator), .tmp = testing.tmpDir(.{}), .listener = undefined, .serving = undefined, .checksums = undefined, .signature = undefined };
+        self.* = .{ .arena = .init(testing.allocator), .tmp = testing.tmpDir(.{}), .listener = undefined, .serving = undefined, .new_binary = undefined, .binary = undefined, .checksums = undefined, .signature = undefined };
         const a = self.arena.allocator();
+        self.new_binary = try newBinary(a);
+        self.binary = self.new_binary;
         var digest: [32]u8 = undefined;
-        std.crypto.hash.sha2.Sha256.hash(new_binary, &digest, .{});
+        std.crypto.hash.sha2.Sha256.hash(self.new_binary, &digest, .{});
         self.checksums = try std.fmt.allocPrint(a, "{s}  {s}\n", .{ &std.fmt.bytesToHex(digest, .lower), asset });
         self.signature = try sign(a, self.checksums, signed_tag);
         try self.tmp.dir.writeFile(io, .{ .sub_path = "demo", .data = old_binary });
@@ -111,7 +123,7 @@ const Fixture = struct {
         errdefer std.debug.print("status {d}\nstdout: {s}\nstderr: {s}\n", .{ r.status, r.stdout, r.stderr });
         try testing.expectEqual(status, r.status);
         try testing.expect(std.mem.indexOf(u8, if (status == 0) r.stdout else r.stderr, want) != null);
-        try testing.expectEqualStrings(installed, try self.tmp.dir.readFileAlloc(io, "demo", self.arena.allocator(), .limited(4096)));
+        try testing.expectEqualStrings(installed, try self.tmp.dir.readFileAlloc(io, "demo", self.arena.allocator(), .limited(1 << 20)));
         // Nothing is left behind, whatever happened.
         var dir = try self.tmp.dir.openDir(io, ".", .{ .iterate = true });
         defer dir.close(io);
@@ -137,13 +149,12 @@ fn sign(a: std.mem.Allocator, data: []const u8, tag: []const u8) ![]const u8 {
 }
 
 test "installs the highest stable release" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest; // The stand-in binary is a script.
     var f: Fixture = undefined;
     try f.init("demo-v2.0.0");
     defer f.deinit();
     try f.expect(&signed, &.{ "upgrade", "--check" }, 0, "Would upgrade from 1.5.0 to 2.0.0.", old_binary);
     try f.expect(&signed, &.{ "upgrade", "--check", "--json" }, 0, "\"action\": \"upgrade\"", old_binary);
-    try f.expect(&signed, &.{"upgrade"}, 0, "Upgraded from 1.5.0 to 2.0.0.", new_binary);
+    try f.expect(&signed, &.{"upgrade"}, 0, "Upgraded from 1.5.0 to 2.0.0.", f.new_binary);
 }
 
 test "refuses whatever it cannot verify" {
@@ -157,7 +168,7 @@ test "refuses whatever it cannot verify" {
     f.binary = "tampered";
     try f.expect(&signed, &.{"upgrade"}, 1, "Checksum mismatch", old_binary);
     try f.expect(&unsigned, &.{"upgrade"}, 1, "Checksum mismatch", old_binary);
-    f.binary = new_binary;
+    f.binary = f.new_binary;
     f.checksums = try std.mem.concat(f.arena.allocator(), u8, &.{ f.checksums, "\n" });
     try f.expect(&signed, &.{"upgrade"}, 1, "signature verification failed", old_binary);
 }
@@ -170,14 +181,13 @@ test "a signature for another version is refused" {
 }
 
 test "a release list can never cause a downgrade, but a person can" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     var f: Fixture = undefined;
     try f.init("demo-v1.0.0");
     defer f.deinit();
     f.releases = "[{\"tag_name\":\"demo-v1.0.0\"}]";
     try f.expect(&signed, &.{ "upgrade", "--force" }, 0, "Already up to date", old_binary);
     try f.expect(&signed, &.{ "upgrade", "../../evil" }, 2, "expected a version such as", old_binary);
-    try f.expect(&signed, &.{ "upgrade", "1.0.0" }, 0, "Downgraded from 1.5.0 to 1.0.0.", new_binary);
+    try f.expect(&signed, &.{ "upgrade", "1.0.0" }, 0, "Downgraded from 1.5.0 to 1.0.0.", f.new_binary);
 }
 
 test "a binary that cannot run is not installed" {
@@ -194,7 +204,6 @@ test "a binary that cannot run is not installed" {
 }
 
 test "unsigned upgrades always warn" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     var f: Fixture = undefined;
     try f.init("demo-v2.0.0");
     defer f.deinit();
