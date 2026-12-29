@@ -1,6 +1,5 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
 
 pub const meta = .{
     .description = "Print a greeting",
@@ -18,7 +17,7 @@ pub const Args = struct {
 
 pub const Options = struct {};
 
-pub fn execute(args: Args, _: Options, context: *Context) !void {
-    try context.stdout().print("Hello, {s}!\n", .{args.name orelse "world"});
-    try context.stdout().flush();
+pub fn execute(args: Args, _: Options, ctx: *zcli.Context) !void {
+    try ctx.stdout().print("Hello, {s}!\n", .{args.name orelse "world"});
+    try ctx.stdout().flush();
 }

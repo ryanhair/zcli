@@ -1,5 +1,7 @@
 # Invocation outcomes, failure policy, and plugin lifecycle
 
+> Replaced by [ADR-0041](0041-one-module-and-a-command-table.md).
+
 Status: accepted
 
 A command or plugin returns an ordinary Zig error. That error alone does not say

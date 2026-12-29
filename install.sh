@@ -146,7 +146,7 @@ verify_signature() {
     # tag can be trusted. Reading it unverified would defeat the point.
     #
     # This mirrors verifyTrustedComment in
-    # packages/core/src/plugins/zcli_github_upgrade/minisign.zig, which gives
+    # plugins/upgrade/minisign.zig, which gives
     # `zcli upgrade` the same guarantee.
     comment_line=$(sed -n '3p' "${sig}" | tr -d '\r')
     case "${comment_line}" in
@@ -199,7 +199,7 @@ verify_signature() {
 # The list endpoint is ordered newest-first and omits drafts for anonymous
 # callers, so the first `zcli-v*` entry is precisely "the newest CLI release a
 # user can actually install". That is the same rule selectVersion applies in
-# packages/core/src/plugins/zcli_github_upgrade/plugin.zig, so `curl | sh` and
+# plugins/upgrade/pipeline.zig, so `curl | sh` and
 # `zcli upgrade` resolve identically.
 get_latest_version() {
     if ! command -v curl >/dev/null 2>&1; then

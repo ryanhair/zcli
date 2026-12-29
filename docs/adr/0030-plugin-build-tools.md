@@ -1,5 +1,7 @@
 # Plugins may contribute build-time tools
 
+> Replaced by [ADR-0041](0041-one-module-and-a-command-table.md).
+
 Status: accepted
 
 A plugin can now ship a **build tool**: an executable compiled for the build

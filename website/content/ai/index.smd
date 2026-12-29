@@ -1,6 +1,6 @@
 ---
 .title = "zcli — Built for coding agents",
-.description = "CLIs are increasingly written with coding agents. zcli is designed so that's safe and productive by construction: an arena-per-command allocator, comptime contracts that name the file and show the fix, mechanical file-based scaffolding, and a version-matched guide an agent reads from the exact zcli it's compiling against.",
+.description = "How zcli helps coding agents write correct commands: no memory to manage, compile errors that name the fix, a reference that matches your version, and tests that need no terminal.",
 .date = @date("2026-07-10"),
 .author = "Ryan Hair",
 .layout = "ai.shtml",

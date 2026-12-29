@@ -1,6 +1,6 @@
 ---
 .title = "zcli — Args & options",
-.description = "Type-driven argument and option parsing: struct fields become flags, defaults become optional, required options satisfied from CLI, env, or config, literal repeatable arrays with explicit delimiters and opted-in stdin text, boolean negation, and enum suggestions.",
+.description = "Struct fields become arguments and options: supported types, required options, lists, booleans, enums, values from stdin and the environment, response files, and --explain.",
 .date = @date("2026-07-12"),
 .author = "Ryan Hair",
 .layout = "guide.shtml",
@@ -8,195 +8,121 @@
 
 # Args & options
 
-Declare `Args` and `Options` as plain structs. The field **types drive the parser** — generated at compile time for exactly your command, type-checked end to end. Field defaults become option defaults; a field with no way to be absent becomes a required option.
+`Args` and `Options` are plain structs, and the **field types drive the parser**. By the time `execute` runs, every value has been parsed, checked, and typed.
 
-```zig
-pub const meta = .{
-    .description = "Add files to the index",
-    .examples = &.{ "add file.txt", "add --all" },
-    .options = .{
-        .all = .{ .short = 'a', .description = "Add all files" },
-    },
-};
-
-pub const Args = struct {
-    files: []const []const u8,    // variadic: captures remaining args
-};
-
-pub const Options = struct {
-    region: []const u8,           // --region <value>  (required — no default)
-    all: bool = false,            // --all / -a        (flag)
-    output: []const u8 = "text",  // --output <value>
-    count: u32 = 1,               // --count <number>
-    verbose: bool = false,        // --verbose         (flag)
-};
-```
-
-Parsing is GNU-style: options and positionals interleave freely, `--option value` and `--option=value` both work, and `--` ends option parsing so everything after it is positional.
-
-## Option syntax
-
-A short option spells its value the same three ways the long form does, and the `=` is syntax rather than data — exactly one leading `=` is stripped:
-
-```sh
-myapp deploy --output json      # long, separate token
-myapp deploy --output=json      # long, attached
-myapp deploy -o json            # short, separate token
-myapp deploy -ojson             # short, attached
-myapp deploy -o=json            # short, attached with '=' — same thing
-```
-
-(`-o=json` sets `json`, never `=json`. A value that really starts with `=` is written `-o==json` or `-o "=json"`.)
-
-Short flags **bundle**, GNU-style — `tar -czf archive.tgz` works here too:
-
-```sh
-myapp deploy -vq                # -v -q
-myapp deploy -vqf out.txt       # -v -q -f out.txt
-myapp deploy -vqfout.txt        # same
-```
-
-The first value-taking char ends the bundle and claims the rest of the token — or the next token, if it's last. So chars after a value-taking short are its value, not more flags: with a value-taking `-f`, `-fv x` sets `f` to `v` and leaves `x` a positional. A following token is only taken as a value if it isn't itself an option: `-f --verbose` is a missing value, not a swallowed flag.
-
-Shorts are single ASCII characters and exist only where `meta.options.<field>.short` declares one — no flag is derived from a field's first letter.
-
-## Numbers
-
-Numbers use one grammar everywhere — integer fields and float fields, options and positionals, CLI values and env values:
-
-- **Decimal only.** `--port 010` is ten (not octal), and `0x10` / `0b101` / `0o17` are errors for every numeric field. No hex floats either.
-- **No `_` separators.** `--count 1_000` is an error; that's Zig literal syntax, not CLI syntax.
-- Floats additionally accept `1.5e3` exponents and the case-insensitive `inf` / `infinity` / `nan`.
-
-The same grammar decides whether a `-`-leading token is a negative number or a flag, so `--offset -5` and a positional `-1.5e3` are values, while `-x` is an option.
-
-`--` ends the option namespace it appears in. Before the command name it is consumed by routing — `myapp -- deploy` runs `deploy`, so the `myapp -- "$@"` wrapper idiom is safe for user data that starts with a dash. After the command name it reaches that command's own parser: `myapp add -- --weird` stores `--weird` as a positional. (A single-command app shares the top-level namespace, so `myapp -- -x` hands its root command `-x` as a positional.)
-
-## Positional args
-
-`Args` fields bind positionals in declaration order:
-
-- **Required** — a bare field: `service: []const u8`
-- **Optional** — an optional with a default: `tag: ?[]const u8 = null` (must come after required args)
-- **Variadic** — a final `[]const []const u8` captures everything remaining
-
-Required args come first, optionals after, a variadic last — the scaffolder (`zcli add arg`) enforces the ordering for you.
-
-## Option shapes
-
-The field's type says how the flag behaves:
-
-| Field | CLI shape |
+| Field | Meaning |
 |---|---|
-| `verbose: bool = false` | flag: `--verbose`, and auto-negation `--no-verbose` |
-| `port: u16 = 8080` | valued, parsed as integer: `--port 3000` |
-| `env: ?[]const u8 = null` | valued, absent = `null` |
-| `region: []const u8` | **required** — no default means a value must arrive from somewhere |
-| `format: enum { json, text }` | valued, only listed variants accepted |
-| `tag: []const []const u8` | **multi-value** — repeat; delimiters are explicit |
+| `name: []const u8` | required |
+| `name: ?[]const u8 = null` | optional; `null` when absent |
+| `count: u32 = 1` | optional, with a default |
+| `force: bool = false` | `--force` and `--no-force` |
+| `level: enum { low, high } = .low` | one of the names |
+| `tag: []const []const u8 = &.{}` | a list; repeat the option to add to it |
+| `wait: Duration` | any type with a [`parse` function]($link.page('docs/validation')) |
 
-Per-field metadata lives in `meta.options`: `.short` for a one-letter flag, `.description` for help, `.name` to override the long flag spelling, `.env` to bind an environment variable, plus [`.validate` and `.requires`]($link.page('docs/validation')) and a [dynamic `.complete` hook]($link.page('docs/completions')) for shell completions.
+Integers of any size, floats, and lists of any of these types work the same way.
 
-### Boolean negation
+## Arguments
 
-Every boolean flag gets a generated `--no-<flag>` twin, so users can override a config-file or env default back to false: `--verbose` / `--no-verbose`. This applies to `bool` and `?bool`. The effective flag name cannot start with `no-`, including names set by metadata: declare `open: bool = true` and pass `--no-open`, rather than declaring `no_open`.
-
-### Multi-value options
-
-Each array-option occurrence contributes one element. Quoted text keeps its commas:
-
-```sh
-myapp card new --ac "Clear on blur, not on change" --ac "Keep focus"
-# ["Clear on blur, not on change", "Keep focus"]
-```
-
-Opt into list shorthand per option when a delimiter is useful:
+Arguments are positional, in field order. Required ones come first, and a list takes everything that is left, so it must be last:
 
 ```zig
-pub const meta = .{ .options = .{
-    .tag = .{ .short = 't', .delimiter = ',' },
-} };
-```
-
-```sh
-myapp deploy --tag a,b --tag c   # ["a", "b", "c"]
-myapp deploy -ta,b              # ["a", "b"]
-```
-
-Element types beyond strings parse too: `[]u32`, `[]f64`, and enum slices such as `color: []const Color = &.{}`. Enum arrays show choices in help and completions, and invalid elements receive the same suggestions as scalar enums. Delimited values reject empty segments (`a,,b`), do not trim whitespace, and have no CSV quoting or escaping. Literal string options accept an empty element (`--ac=`). Delimiters must be a single non-whitespace, non-NUL byte, declared on an array option. Help distinguishes repeatable options from delimited repeatable options. Structured configuration arrays preserve their boundaries.
-
-Greedy space-separated lists (`--tag a b c`) remain unsupported because they are ambiguous with interleaved positionals.
-
-Nothing caps how many values accumulate or how often a flag repeats — a `docker run --env` or `cc -I` shaped CLI can repeat a flag as many times as the shell allows. Parsing cost is linear in the input and values are borrowed, not copied, so there is nothing to protect against. (The one parsing limit is on the *name*: an option name longer than 256 bytes is rejected before lookup, which bounds the only superlinear step — the "did you mean" scoring.)
-
-### Enums: only valid values, helpful failures
-
-An enum option documents itself — help shows `(one of: dev, staging, prod)` — and a near-miss gets a suggestion:
-
-```sh
-$ myapp deploy --env stagin
-Invalid value 'stagin' for option '--env'. Expected one of: dev, staging, prod. Did you mean 'staging'?
-```
-
-## Reading text from stdin
-
-Declare `.stdin = true` on a scalar `[]const u8` or `?[]const u8` option:
-
-```zig
-pub const Options = struct { goal: ?[]const u8 = null };
-pub const meta = .{ .options = .{ .goal = .{ .stdin = true } } };
-```
-
-```sh
-printf 'hello\n' | myapp card new --goal -
-```
-
-The command receives `"hello\n"` exactly, including the final newline. Empty input is valid. Reading happens after configuration resolution and before content validation or operational preparation. Only the final explicit CLI value `-` triggers a read: `--goal - --goal text` receives `text` without consuming stdin. Defaults, environment, and config values containing `-` stay literal. Options without this declaration also keep `-` literal.
-
-Only one option can request stdin in an invocation. Multiple requests fail before reading. The application can set `stdin_max_bytes` in build/registry configuration; the default is 16 MiB, and content exactly at the limit is accepted. A zero limit accepts only empty input. Help/version do not read stdin.
-
-To provide a literal hyphen to a stdin-enabled option, pipe it: `printf '%s' '-' | myapp --goal -`. Content is never reinterpreted as another source. Use invocation tests for argument parsing and input resolution; direct typed command tests receive ordinary resolved text.
-
-## Environment variables
-
-Bind an option to an env var with `.env` — the name is used verbatim, no implicit prefixing:
-
-```zig
-pub const Options = struct {
-    api_key: []const u8,   // required — but satisfiable via the env var
-};
-
-pub const meta = .{
-    .options = .{
-        .api_key = .{ .env = "MYAPP_API_KEY" },
-    },
+pub const Args = struct {
+    source: []const u8, // required
+    target: ?[]const u8 = null, // optional
+    files: []const []const u8 = &.{}, // the rest
 };
 ```
 
-For booleans, the env value accepts `1/true/yes` and `0/false/no` (case-insensitive). Array environment values follow the option's `.delimiter` metadata just like CLI values, including enum arrays. Without a delimiter the environment value is one literal element; with a delimiter it is split. If any element is invalid (including empty delimited segments), the entire environment array is ignored. The first CLI occurrence replaces the environment array; subsequent CLI occurrences append. Config remains a fallback when neither source supplies a valid value.
+## Options
+
+A field called `dry_run` is the option `--dry-run`. All the usual spellings work: `--env staging`, `--env=staging`, `-e staging`, `-estaging`, and grouped short flags such as `-abc`. Everything after `--` is an argument, even if it starts with a dash. Negative numbers need no special care.
+
+Details go under `meta.options.<field>`:
+
+| Key | Effect |
+|---|---|
+| `description` | help text; a plain string is short for this |
+| `short` | `.short = 'e'` adds `-e` |
+| `name` | a long name different from the field's |
+| `env` | an environment variable to fall back to |
+| `delimiter` | split each value of a list, such as `','` |
+| `stdin` | `-` reads the value from stdin |
+| `secret` | never print the value |
+| `no_config` | never fill this from a [config file]($link.page('docs/config')) |
+| `requires` | [options that must come with this one]($link.page('docs/validation')) |
+| `validate` | [a check on the value]($link.page('docs/validation')) |
+| `complete` | [how to complete the value]($link.page('docs/completions')) |
+
+Arguments accept `description`, `secret`, `validate`, and `complete`.
+
+### Required options
+
+An option with no default that isn't optional, a list, or a boolean must be supplied, from the command line or any other source below. `--help` marks it `[required]`.
+
+### Booleans
+
+`force: bool = false` accepts `--force` and `--no-force`. An option that is on by default appears in help as `--no-<name>`. Name the positive form: a boolean field called `no_…` is a compile error.
+
+### Lists
+
+Repeating an option appends to it, and each value is taken literally: `--tag a,b` is one tag. To split values, say on what:
+
+```zig
+.tag = .{ .description = "Labels", .delimiter = ',' },
+```
+
+### Enums
+
+Help lists the choices, completion offers them, and a near miss gets a suggestion. `in_progress` is typed as `in-progress`.
+
+## Mistakes
+
+Every problem is reported at once, and `execute` runs only when there are none:
+
+```
+$ myapp deploy api --env stagin --replicas 0 --bogus
+Error: Unknown option --bogus
+Error: Invalid value 'stagin' for --env: expected one of production, staging, dev
+       Did you mean 'staging'?
+Error: Invalid value '0' for --replicas: must be between 1 and 100
+
+Run 'myapp deploy --help' for usage.
+```
+
+The exit status is 2.
 
 ## Where values come from
 
-Every option resolves through the same cascade, highest priority first:
+1. the command line
+2. the environment variable in `.env`; an empty variable counts as unset
+3. the [config file]($link.page('docs/config')), if the app uses that plugin
+4. the field's default
 
-1. **CLI flag**
-2. **Environment variable** (if the field declares `.env`)
-3. **Config file** (with the [`zcli_config` plugin]($link.page('docs/config')) — command-scoped over global)
-4. **Struct default**
+Any command can say which one won, without running:
 
-## Required options
-
-A field that is not a `bool`, not optional, not an array, and has no default is **required**: the type says a value must exist, and any source in the cascade can supply it. If none does:
-
-```sh
-$ myapp deploy
-Missing required option '--region'. Expected text.
+```
+$ MYAPP_ENV=staging myapp deploy api --replicas 3 --explain
+service     api      command line
+--env       staging  $MYAPP_ENV
+--replicas  3        command line
+--tag       (none)   default
+--wait      (none)   default
+--dry-run   false    default
 ```
 
-Help marks these `(required)`. This is the type system doing the work — there's no `.required = true` annotation to forget.
+## Text from stdin
 
-## Next
+`.stdin = true` on a single text option lets `-` stand for everything on stdin, byte for byte, up to 16 MiB:
 
-- [Validation & constraints]($link.page('docs/validation')) — value rules, custom parse types, mutually-exclusive sets
-- [Completion authoring]($link.page('docs/completions')) — dynamic `.complete` hooks and the `.file`/`.dir` builtins
-- [Config files]($link.page('docs/config')) — the file half of the cascade
+```zig
+.body = .{ .description = "Message text", .stdin = true },
+```
+
+```
+$ git log -1 --format=%B | myapp post --body -
+```
+
+## Response files
+
+With `.response_files = true` in [build.zig]($link.page('docs/build')), `@args.txt` is replaced by the lines of that file, one argument per line. Blank lines and lines starting with `#` are skipped. It is off by default because `@` begins ordinary values too, and because it lets whoever supplies the arguments read files.

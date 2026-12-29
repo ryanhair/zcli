@@ -9,11 +9,10 @@ trap 'rm -rf "$WORK"' EXIT
 
 make_fixture() {
     root="$1"
-    mkdir -p "$root/projects/zcli" "$root/packages/core"
+    mkdir -p "$root/projects/zcli"
     for zon in \
         "$root/build.zig.zon" \
-        "$root/projects/zcli/build.zig.zon" \
-        "$root/packages/core/build.zig.zon"
+        "$root/projects/zcli/build.zig.zon"
     do
         printf '.{\n    .version = "1.2.3",\n}\n' > "$zon"
     done
@@ -33,7 +32,7 @@ make_fixture() {
         > "$root/CHANGELOG.md"
     cat > "$root/zcli" <<'EOF'
 #!/bin/sh
-printf 'zcli v1.2.3\n'
+printf 'zcli 1.2.3\n'
 EOF
     chmod +x "$root/zcli"
 }
@@ -77,12 +76,6 @@ make_fixture "$case_root"
 printf '.{\n    .version = "1.2.4",\n}\n' > "$case_root/projects/zcli/build.zig.zon"
 expect_reject "CLI manifest drift is rejected" \
     "projects/zcli/build.zig.zon=1.2.4" --root "$case_root"
-
-case_root="$WORK/core-manifest"
-make_fixture "$case_root"
-printf '.{\n    .version = "1.2.4",\n}\n' > "$case_root/packages/core/build.zig.zon"
-expect_reject "core manifest drift is rejected" \
-    "packages/core/build.zig.zon=1.2.4" --root "$case_root"
 
 case_root="$WORK/readme"
 make_fixture "$case_root"
@@ -150,7 +143,7 @@ case_root="$WORK/cli"
 make_fixture "$case_root"
 cat > "$case_root/zcli" <<'EOF'
 #!/bin/sh
-printf 'zcli v1.2.4\n'
+printf 'zcli 1.2.4\n'
 EOF
 chmod +x "$case_root/zcli"
 expect_reject "built CLI version drift is rejected" \

@@ -1,6 +1,6 @@
 ---
 .title = "zcli — Getting started",
-.description = "From zero to a working CLI in three commands: install the zcli binary, initialize a project with zcli init, and scaffold commands with zcli add command.",
+.description = "From nothing to a working CLI: install zcli, create an app with zcli init, and add a command with zcli add command.",
 .date = @date("2026-07-05"),
 .author = "Ryan Hair",
 .layout = "getting-started.shtml",

@@ -1,12 +1,13 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
+const secrets = @import("zcli_secrets");
 
 pub const meta = .{
     .description = "Show the GitHub user the stored token belongs to",
     .examples = &.{"whoami"},
 };
 
+pub const uses = .{secrets};
 pub const Args = struct {};
 pub const Options = struct {};
 
@@ -16,16 +17,16 @@ const User = struct {
     name: ?[]const u8 = null,
 };
 
-pub fn execute(_: Args, _: Options, context: *Context) !void {
-    const arena = context.allocator;
-    const io = context.io;
+pub fn execute(_: Args, _: Options, ctx: *zcli.Context) !void {
+    const arena = ctx.allocator;
+    const io = ctx.io;
 
     // The token got here via the `login` device flow — but `whoami` neither knows
     // nor cares how it was minted; it just reads the opaque credential back.
     // `get` hands back a scoped `Secret`: `deinit` wipes the plaintext rather
     // than leaving it legible in the arena's reclaimed pages.
-    var token = (try context.plugins.zcli_secrets.get("token")) orelse
-        return context.fail("Not logged in. Run `oauth-device login` first.", .{});
+    var token = (try ctx.plugin(secrets).get("token")) orelse
+        return ctx.fail("Not logged in. Run `oauth-device login` first.", .{});
     defer token.deinit();
 
     var client = zcli.http.Client.init(arena, io, .{});
@@ -44,20 +45,20 @@ pub fn execute(_: Args, _: Options, context: *Context) !void {
             .{ .name = "Authorization", .value = auth },
         },
     }) catch |err| {
-        return context.fail("Request to GitHub failed: {s}", .{@errorName(err)});
+        return ctx.fail("Request to GitHub failed: {s}", .{@errorName(err)});
     };
     defer response.deinit();
 
     if (response.status == .unauthorized) {
-        return context.fail("Your token was rejected (401). Run `oauth-device login` again.", .{});
+        return ctx.fail("Your token was rejected (401). Run `oauth-device login` again.", .{});
     }
     if (response.status != .ok) {
-        return context.fail("GitHub returned {d}.", .{@intFromEnum(response.status)});
+        return ctx.fail("GitHub returned {d}.", .{@intFromEnum(response.status)});
     }
 
     const user = (try response.json(User, arena)).value;
 
-    const stdout = context.stdout();
+    const stdout = ctx.stdout();
     if (user.name) |name| {
         try stdout.print("{s} (@{s})\n", .{ name, user.login });
     } else {

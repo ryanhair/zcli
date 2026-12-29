@@ -1,47 +1,25 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
-const store = @import("store");
+const store = @import("../store.zig");
 const themed = zcli.theme.styled;
 
 pub const meta = .{
     .description = "Edit a task's title and description in your editor",
     .examples = &.{"edit 1"},
-    .args = .{ .id = .{ .description = "Task ID", .complete = completeId } },
+    .args = .{ .id = .{ .description = "Task ID", .complete = store.completeId } },
 };
 
 pub const Args = struct { id: u32 };
 pub const Options = struct {};
 
-/// Dynamic completion (ADR-0026): offer the live task ids, each labelled with its
-/// title. Values/labels are duped into the request arena because the parsed store
-/// owns them and is freed on return.
-fn completeId(req: *zcli.completion.Request) !zcli.completion.Result {
-    var parsed = try store.load(req.allocator, req.io);
-    defer parsed.deinit();
-
-    var out: std.ArrayList(zcli.completion.Candidate) = .empty;
-    for (parsed.value.tasks) |task| {
-        const id_str = try std.fmt.allocPrint(req.allocator, "{d}", .{task.id});
-        if (!std.mem.startsWith(u8, id_str, req.partial)) continue;
-        try out.append(req.allocator, .{
-            .value = id_str,
-            .description = try req.allocator.dupe(u8, task.title),
-        });
-    }
-    return .{ .candidates = try out.toOwnedSlice(req.allocator) };
-}
-
-pub fn execute(args: Args, _: Options, context: *Context) !void {
-    const allocator = context.allocator;
-    var parsed = try store.load(allocator, context.io);
-    defer parsed.deinit();
-    const data = parsed.value;
+pub fn execute(args: Args, _: Options, ctx: *zcli.Context) !void {
+    const allocator = ctx.allocator;
+    const data = try store.load(ctx);
 
     for (data.tasks) |*task| {
         if (task.id != args.id) continue;
 
-        const p = context.prompts();
+        const p = ctx.prompts();
 
         // Git-commit-style buffer: first line is title, blank line, then description.
         // Lines starting with '#' are comments and get stripped.
@@ -59,35 +37,35 @@ pub fn execute(args: Args, _: Options, context: *Context) !void {
         defer allocator.free(initial);
 
         var edit_result = try p.edit(.{
-            .io = context.io,
+            .io = ctx.io,
             .default = initial,
             .extension = ".md",
-            .environ = context.environ,
+            .environ = ctx.environ,
         });
         defer edit_result.deinit(allocator);
         const content = switch (edit_result) {
             .edited => |text| text,
             .failed => |failure| {
                 if (failure.recovery_path) |path|
-                    return context.fail("Editor failed; your content is preserved at {s}", .{path});
-                return context.fail("Editor failed during {s}", .{@tagName(failure.phase)});
+                    return ctx.fail("Editor failed; your content is preserved at {s}", .{path});
+                return ctx.fail("Editor failed during {s}", .{@tagName(failure.phase)});
             },
         };
 
         const parsed_edit = parseEdit(content);
-        if (parsed_edit.title.len == 0) return context.fail("Title cannot be empty", .{});
+        if (parsed_edit.title.len == 0) return ctx.fail("Title cannot be empty", .{});
 
         // parsed_edit slices into `content`, which is freed by defer.
         // save() serializes synchronously before defers run, so this is safe.
         task.title = parsed_edit.title;
         task.description = parsed_edit.description;
-        try store.save(allocator, context.io, data);
-        try themed("✔").success().render(context.stdout(), &context.theme);
-        try context.stdout().print(" Updated task #{d}\n", .{task.id});
+        try store.save(ctx, data);
+        try themed("✔").success().render(ctx.stdout(), &ctx.theme);
+        try ctx.stdout().print(" Updated task #{d}\n", .{task.id});
         return;
     }
 
-    return context.fail("Task #{d} not found", .{args.id});
+    return ctx.fail("Task #{d} not found", .{args.id});
 }
 
 const ParsedEdit = struct {

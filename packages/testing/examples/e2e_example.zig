@@ -3,7 +3,7 @@
 //! This tier drives a binary through a real pseudo-terminal (or, optionally, a
 //! plain pipe) so you can test genuinely interactive behavior: prompts, hidden
 //! password input, control keys, signals, and TTY-dependent formatting. It ships
-//! as its own module, `testing_e2e`, and feeds the terminal output through a
+//! as its own module, `zcli_testing_terminal`, and feeds the terminal output through a
 //! `vterm` so you can assert on the RENDERED screen, not just the raw stream.
 //!
 //! `zig build examples` runs the `test` blocks below. To stay hermetic they
@@ -21,7 +21,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const e2e = @import("testing_e2e");
+const e2e = @import("zcli_testing_terminal");
 
 // ---------------------------------------------------------------------------
 // 1. Building a script — the fluent builder API (no process needed).

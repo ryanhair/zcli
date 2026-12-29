@@ -17,31 +17,7 @@ happens. The invocation and input/output contracts are still settling (§3);
 
 Current release: **v0.26.0** (Zig 0.16.0, Linux/macOS/Windows).
 
-The framework is exercised by its own
-meta-CLI (`zcli init/add/mv/rm/tree/dev/guide/release` are all zcli commands) and
-by the CI-compiled canonical examples:
-
-- **The command contract** — `meta` / `Args` / `Options` / `execute`, build-time
-  filesystem discovery, comptime-checked argument parsing. Unchanged in shape
-  since the foundation releases; the recent scaffolding tools (`add option/arg`,
-  `mv`, `rm`) edit these files in place precisely *because* the contract is
-  settled enough to splice mechanically.
-- **The plugin system** — lifecycle hooks (`prepare`, `renderFailure`,
-  `handleGlobalOption`), `global_options`, plugin-owned commands, and typed
-  `context.plugins.<id>` data. Seven plugins ship in-box on this surface (see
-  [docs/PLUGINS.md](docs/PLUGINS.md) for the canonical list).
-- **The testing tiers** — in-process unit tests against a real vterm emulator,
-  subprocess integration tests, and an e2e/PTY harness. Releases are gated on the
-  full suite, including native Windows.
-- **CI on three OSes** — every commit builds and tests on Linux, macOS, and
-  Windows (interactive e2e on Windows via a ConPTY backend). Actions are pinned
-  to SHAs; releases are gated on green.
-- **A completed UI/layout milestone** — the terminal-native layout engine
-  (ADR-0013) and its widget/overlay/viewport/focus work (ADR-0016 through
-  ADR-0020) landed the full-screen-TUI deferral list. The engine exists and the
-  prompt/progress packages are built on it.
-
-What is still genuinely in motion is called out in §2 and §3.
+`main` has since been rebuilt on a simpler foundation ([ADR-0041](docs/adr/0041-one-module-and-a-command-table.md)), and the next release breaks every app. The framework is exercised by its own command-line tool, by the example apps, and by CI on Linux, macOS, and Windows. The terminal libraries (`ui`, `prompts`, `progress`, `theme`) carried over unchanged; the command, plugin, build, and in-process testing APIs are new and still need real use.
 
 ## 2. What "1.0" means
 
@@ -54,36 +30,13 @@ The two lists below are ratified: this is the line 1.0 will draw.
 
 ### Freezes at 1.0 (breaking changes ⇒ 2.0)
 
-- **The command contract.** The `meta` block's recognized keys, the `Args` /
-  `Options` struct conventions (types, `nullable`, `multiple`/variadic,
-  short-flag derivation, defaults), and the `execute(args, options, context)`
-  signature.
-- **The `context` surface used inside `execute`.** The documented accessors —
-  `context.stdout()` / `stderr()`, `context.io`, `context.prompts()`,
-  `context.progress()`, `context.ui()`, `context.table()`, `context.theme`,
-  `context.plugins.<id>`, `context.command_config.<id>`, `context.fail()`,
-  `context.failWith()`, and the arena allocator. The promise covers the accessors'
-  *names and existence*; the shape of Zig std types they return (`context.io` is
-  `std.Io`) is explicitly excluded and bounded by Zig's own stability — see the
-  Zig-coupling rule in §4.
-- **Default process exit codes and application policy.** `0` success, `1`
-  command failure (`context.fail`), `2` CLI misuse, `3` command not found, and
-  `141` broken pipe. Applications can configure the first three failure
-  categories and map domain errors; scripts must use their app's documented
-  statuses. Unexpected and other I/O failures default to `1`.
-- **The `build.zig` integration API.** The `zcli.generate()` and
-  `addCommandTests()` signatures and their typed config structs;
-  `zcli.builtin(...)`; `zcli.config(...)`; `zcli.option(...)`.
-- **Plugin hook signatures.** `plugin_id`, `ContextData`, `global_options`,
-  `CommandConfig`, `handleGlobalOption`, `handleInformation`, `loadConfig`,
-  `prepare`, `onFinish`, `describeFailure`, `renderFailure`, and the plugin-command
-  convention — the contract a third-party plugin is written against.
-- **Package names and the public module surface.** The post-rename package set
-  (`core`, `prompts`, `progress`, `theme`, `markdown`, `terminal`, `vterm`,
-  `testing`/`zcli-testing`, `ui`) and the top-level `zcli` re-exports. The
-  rename churn (0.18: `zinput→prompts`, `zprogress→progress`, `ztheme→theme`,
-  `markdown_fmt→markdown`) happened *before* 1.0 deliberately, so these names
-  are the ones that freeze.
+- **The command contract.** The keys of `meta`, how `Args` and `Options` fields are parsed, `execute(args, options, ctx)`, `render`, and `uses`.
+- **`zcli.Context`.** The names of its functions and fields. The standard library types they return are excluded; see the Zig rule in §4.
+- **Exit statuses.** `0` success, `1` failure, `2` bad input, `3` unknown command, `130` cancelled, and `141` when the reader of a pipe goes away.
+- **Machine-readable output.** `--json` errors and `--schema`.
+- **The build API.** `zcli.app`, its options, and `zcli.docs`.
+- **The plugin contract.** `meta`, `Options`, `init`, `deinit`, `resolve`, `before`, `after`, and `commands`.
+- **Module names** and what `zcli` re-exports.
 - **The `ui` node/layout primitives.** The immediate-mode node API
   (`ui.box`/`ui.text`/`ui.spacer`/`ui.column` and friends, the `fit`/`len`/`fill`
   sizing model) and the `App.emit()`/`App.frame()` loop. The *widget catalog*
@@ -104,15 +57,15 @@ these are final.
   to keep gaining leaves and knobs. (The node/layout *primitives* the widgets are
   built on freeze at 1.0 — see the list above.)
 - **New plugins and new options on existing plugins.** Adding a plugin, or adding
-  a field to a plugin's `ContextData`/config, is additive.
+  a setting to one, is additive.
 - **Theme tokens.** New semantic roles and component tokens (ADR-0012/0020).
   Existing role *names* are part of the frozen theme API; the set grows.
-- **The meta-CLI's own commands and their flags.** `zcli add/mv/rm/dev/guide/…`
+- **The meta-CLI's own commands and their flags.** `zcli add/dev/guide/…`
   are developer tooling, versioned with `zcli-vX.Y.Z`; their UX can change more
   freely than the library API an app compiles against. This looser bar is
   intentional: the semver promise protects code that *compiles* against zcli,
   not muscle memory in the dev tool.
-- **Generated doc-site HTML/CSS.** Cosmetic output, not an API.
+- **The wording of help, errors, and generated docs.** Use `--schema` and `--json` from scripts.
 
 ## 3. What must land before 1.0
 
@@ -123,15 +76,8 @@ validation of the documented contracts, once the surfaces in §2 have settled.
 
 **Blockers (in order):**
 
-- **Let the CLI-experience contracts settle.** Validate the invocation and
-  plugin lifecycle, array delimiters, and editor behavior (ADRs 0024 and
-  0036–0040) before freezing §2.
-- **A final API sweep of the freeze list in §2.** One pass to rename/remove
-  anything awkward *while it's still free* — the project's stated preference is
-  "never prioritize backwards compatibility pre-1.0; make the cleanest choice."
-  1.0 is the deadline for that preference. (A first pass already landed: the
-  widget `handle()` contract was unified, the plugin-ABI re-exports moved under
-  `zcli.plugin_abi`, and standard exit codes shipped.)
+- **Real use of the rebuilt framework.** The command, plugin, and build APIs need to survive a few releases and apps we didn't write.
+- **A last pass over the freeze list in §2**, to rename or remove anything awkward while it's still free.
 
 **Already landed (was on this list):**
 
@@ -139,15 +85,6 @@ validation of the documented contracts, once the surfaces in §2 have settled.
   [minisign](https://jedisct1.github.io/minisign/) key ([ADR-0023](docs/adr/0023-release-signing-minisign.md));
   `install.sh` and `zcli upgrade` verify fail-closed. The install/upgrade path
   freezes with publisher-level integrity already in place.
-- **Split the unit-testing tier out of `testing`.** `unit.zig` is now its
-  own module (`zcli_testing_unit`); the `testing` module no longer drags
-  zcli/vterm/serde into subprocess/PTY-only consumers. The public `zcli-testing`
-  import name is unchanged.
-
-**NON-blockers (fine to defer past 1.0 — all additive or internal):**
-
-- **Re-pressure-test config formats / HTML doc-gen** (TODOS). Scope-boundary
-  review, not a compatibility issue.
 
 **Decided against:**
 
@@ -195,7 +132,7 @@ reach through a "stable" zcli, so it gets an explicit rule:
 
 ## 5. How to bet on zcli today
 
-You can build on zcli now, with the pre-1.0 API work described in §3.
+You can build on zcli now, knowing that the next release changes the API.
 To insulate yourself:
 
 - **Pin a release tag** with its immutable hash — never track `main` in a project

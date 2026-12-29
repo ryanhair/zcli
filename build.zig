@@ -1,339 +1,281 @@
 const std = @import("std");
+const generate = @import("build/generate.zig");
+
+pub const Plugin = union(enum) {
+    /// `completions <bash|zsh|fish|powershell>`.
+    completions,
+    /// Option values from a JSON file. Commands reach it as `zcli_config`.
+    config,
+    /// Credentials in the system's secure store. Commands reach it as
+    /// `zcli_secrets`.
+    secrets,
+    /// A dependency in build.zig.zon that exposes a module named "plugin".
+    /// Commands import it by the same name.
+    package: []const u8,
+    /// The same, but only made importable. For a plugin that needs settings,
+    /// which a file in `src/plugins/` supplies:
+    ///
+    ///     pub const plugin = @import("name").with(.{ ... });
+    ///
+    /// The bundled `zcli_upgrade` works that way and is always importable.
+    import: []const u8,
+};
+
+pub const AppOptions = struct {
+    name: []const u8,
+    description: []const u8 = "",
+    /// Plugins from `src/plugins/*.zig` are added automatically, after these.
+    plugins: []const Plugin = &.{},
+    /// Run `<name>-<command>` from PATH for commands the app doesn't have.
+    external_commands: bool = false,
+    /// Replace an `@file` argument with that file's lines. Off by default: `@`
+    /// starts ordinary values too, and this reads any file the user can.
+    response_files: bool = false,
+    /// Leave debug information out of the binary. Defaults to the `-Dstrip` option.
+    strip: ?bool = null,
+    /// Default to the standard `-Dtarget` and `-Doptimize` options.
+    target: ?std.Build.ResolvedTarget = null,
+    optimize: ?std.builtin.OptimizeMode = null,
+};
+
+pub const App = struct {
+    /// Add imports, libraries, or build options through `exe.root_module`; the
+    /// tests share that module.
+    exe: *std.Build.Step.Compile,
+    tests: *std.Build.Step.Compile,
+};
+
+const bundled = [_][]const u8{ "zcli_config", "zcli_upgrade" };
+
+/// Define a CLI from `src/commands/`. Installs the executable and adds the
+/// `run` and `test` steps. The version comes from build.zig.zon.
+pub fn app(b: *std.Build, options: AppOptions) App {
+    const target = options.target orelse b.standardTargetOptions(.{});
+    const optimize = options.optimize orelse b.standardOptimizeOption(.{});
+    const dep = b.dependencyFromBuildZig(@This(), .{ .target = target, .optimize = optimize });
+    const zcli = dep.module("zcli");
+
+    const root = b.createModule(.{
+        .root_source_file = b.path("src/commands.gen.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = options.strip orelse b.option(bool, "strip", "Leave debug information out of the binary"),
+    });
+    root.addImport("zcli", zcli);
+    // Costs nothing unless imported.
+    for (bundled) |name| root.addImport(name, dep.module(name));
+
+    var plugins: std.ArrayList(generate.PluginImport) = .empty;
+    for (options.plugins) |plugin| {
+        const expr = switch (plugin) {
+            .completions => "zcli.completions",
+            .config => "@import(\"zcli_config\")",
+            .secrets => blk: {
+                // Links system libraries, so only for apps that ask for it.
+                root.addImport("zcli_secrets", dep.module("zcli_secrets"));
+                break :blk "@import(\"zcli_secrets\")";
+            },
+            .package, .import => |name| blk: {
+                const module = b.dependency(name, .{ .target = target, .optimize = optimize }).module("plugin");
+                module.addImport("zcli", zcli);
+                root.addImport(name, module);
+                if (plugin == .import) continue;
+                break :blk b.fmt("@import(\"{s}\")", .{name});
+            },
+        };
+        plugins.append(b.allocator, .{ .expr = expr }) catch @panic("OOM");
+    }
+    writeGenerated(b, .{
+        .name = options.name,
+        .version = readVersion(b),
+        .description = options.description,
+        .external_commands = options.external_commands,
+        .response_files = options.response_files,
+        .plugins = plugins.items,
+    });
+
+    const exe = b.addExecutable(.{ .name = options.name, .root_module = root });
+    b.installArtifact(exe);
+    const run = b.addRunArtifact(exe);
+    if (b.args) |args| run.addArgs(args);
+    b.step("run", "Run the app").dependOn(&run.step);
+    const tests = b.addTest(.{ .root_module = root });
+    b.step("test", "Run every test under src/").dependOn(&b.addRunArtifact(tests).step);
+    return .{ .exe = exe, .tests = tests };
+}
+
+/// Add a `docs` step that writes one Markdown page per command to
+/// `zig-out/docs`.
+pub fn docs(b: *std.Build, exe: *std.Build.Step.Compile) void {
+    const schema = b.addRunArtifact(exe);
+    schema.addArg("--schema");
+    const write = b.addRunArtifact(b.dependencyFromBuildZig(@This(), .{}).artifact("zcli-docs"));
+    write.addFileArg(schema.captureStdOut(.{}));
+    const pages = write.addOutputDirectoryArg("docs");
+    const install = b.addInstallDirectory(.{ .source_dir = pages, .install_dir = .prefix, .install_subdir = "docs" });
+    b.step("docs", "Write command reference pages").dependOn(&install.step);
+}
+
+fn writeGenerated(b: *std.Build, options: generate.Options) void {
+    const io = b.graph.io;
+    var src = b.build_root.handle.openDir(io, "src", .{ .iterate = true }) catch fatal("src/", "directory not found");
+    defer src.close(io);
+    var problem: generate.Problem = undefined;
+    const text = generate.render(b.allocator, io, src, options, &problem) catch |err| switch (err) {
+        error.InvalidProject => fatal(b.fmt("src/{s}", .{problem.path}), problem.message),
+        else => fatal("src/", @errorName(err)),
+    };
+    const name = "commands.gen.zig";
+    // Leave an up-to-date file alone so nothing watching src/ wakes up.
+    if (src.readFileAlloc(io, name, b.allocator, .limited(16 << 20))) |old| {
+        if (std.mem.eql(u8, old, text)) return;
+    } else |_| {}
+    src.writeFile(io, .{ .sub_path = name, .data = text }) catch |err| fatal("src/" ++ name, @errorName(err));
+}
+
+fn fatal(path: []const u8, message: []const u8) noreturn {
+    std.debug.print("zcli: {s}: {s}\n", .{ path, message });
+    std.process.exit(1);
+}
+
+fn readVersion(b: *std.Build) []const u8 {
+    const text = b.build_root.handle.readFileAlloc(b.graph.io, "build.zig.zon", b.allocator, .limited(1 << 20)) catch return "0.0.0";
+    const Manifest = struct { version: []const u8 };
+    const manifest = std.zon.parse.fromSliceAlloc(Manifest, b.allocator, b.allocator.dupeZ(u8, text) catch @panic("OOM"), null, .{ .ignore_unknown_fields = true }) catch
+        fatal("build.zig.zon", "cannot read .version");
+    return manifest.version;
+}
+
+const packages = [_][]const u8{ "theme", "ui", "prompts", "progress", "terminal", "markdown", "http", "process", "paths", "vterm", "testing" };
+const examples = [_][]const u8{ "tasks", "ghauth", "oauth-device", "notes", "vault", "repostat", "ext-plugin", "options-features", "prompts-features", "testing-demo", "upgrade-demo" };
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const options = .{ .target = target, .optimize = optimize };
 
-    // Every package under packages/ is a standalone Zig package that owns its
-    // own module wiring; the root is a thin umbrella over them. b.dependency
-    // runs each package's build.zig inside this build's graph — one shared
-    // cache, and -Dtarget/-Doptimize propagate — and the graph-level dependency
-    // cache dedups shared subtrees, so e.g. core's, prompts's and progress's
-    // `theme` all resolve to the same module instance, compiled once.
-    const core_dep = b.dependency("zcli_core", .{ .target = target, .optimize = optimize });
-    const testing_dep = b.dependency("testing", .{ .target = target, .optimize = optimize });
-    const vterm_dep = b.dependency("vterm", .{ .target = target, .optimize = optimize });
-    const vterm_example_dep = b.dependency("vterm_example", .{ .target = target, .optimize = optimize });
-    const markdown_dep = b.dependency("markdown", .{ .target = target, .optimize = optimize });
-    const terminal_dep = b.dependency("terminal", .{ .target = target, .optimize = optimize });
-    const prompts_dep = b.dependency("prompts", .{ .target = target, .optimize = optimize });
-    const progress_dep = b.dependency("progress", .{ .target = target, .optimize = optimize });
-    const theme_dep = b.dependency("theme", .{ .target = target, .optimize = optimize });
-    const ui_dep = b.dependency("ui", .{ .target = target, .optimize = optimize });
+    const zcli = b.addModule("zcli", .{ .root_source_file = b.path("src/zcli.zig"), .target = target, .optimize = optimize });
+    for ([_][]const u8{ "theme", "ui", "prompts", "progress", "markdown", "http", "process", "paths" }) |name| {
+        const module = b.dependency(name, options).module(name);
+        zcli.addImport(name, module);
+        expose(b, name, module);
+    }
+    expose(b, "terminal", b.dependency("terminal", options).module("terminal"));
+    // Run the built CLI and check its output, or drive it through a terminal.
+    expose(b, "zcli_testing", b.dependency("testing", options).module("testing"));
+    expose(b, "zcli_testing_terminal", b.dependency("testing", options).module("e2e"));
 
-    // The public module surface of the zcli package — what consumers (external
-    // projects, the examples, projects/zcli) get from `zcli_dep.module("...")`.
-    // Aliased from the owning packages rather than re-declared here, so each
-    // module's wiring lives in exactly one place: its package's build.zig.
-    expose(b, "zcli", core_dep.module("zcli"));
-    expose(b, "theme", theme_dep.module("theme"));
-    expose(b, "markdown", markdown_dep.module("markdown"));
-    expose(b, "terminal", terminal_dep.module("terminal"));
-    expose(b, "progress", progress_dep.module("progress"));
-    expose(b, "prompts", prompts_dep.module("prompts"));
-    // The terminal-native layout engine (ADR-0013) — the substrate progress
-    // and prompts render on, exposed for hybrid CLI/TUI apps.
-    expose(b, "ui", ui_dep.module("ui"));
-    // The subprocess/snapshot testing tier (std-only): compile the CLI, run it,
-    // assert on stdout/stderr/exit code, and snapshot golden output. Lazy — costs
-    // nothing unless a consumer imports it, and pulls in no zcli/vterm.
-    expose(b, "zcli_testing", testing_dep.module("testing"));
-    // The in-process unit-testing tier for scaffolded projects (see
-    // `zcli.addCommandTests`): `runCommand` executes a command's execute() with no
-    // subprocess, plus vterm-rendered assertions. Split from `zcli_testing` so the
-    // subprocess/PTY-only tiers stay free of zcli/vterm.
-    expose(b, "zcli_testing_unit", testing_dep.module("unit"));
-    // The PTY-based interactive test harness alone (std-only), for CLI projects
-    // that drive a real TTY in their e2e tests.
-    expose(b, "testing_e2e", testing_dep.module("e2e"));
-    // vterm itself is deliberately not exposed: it left the public umbrella
-    // surface (scope decision), and consumers reach its assertions through
-    // zcli_testing.
+    const secrets = pluginModule(b, "zcli_secrets", "plugins/secrets/secrets.zig", zcli);
+    linkSecureStore(secrets);
+    _ = pluginModule(b, "zcli_config", "plugins/config/config.zig", zcli);
+    _ = pluginModule(b, "zcli_upgrade", "plugins/upgrade/upgrade.zig", zcli);
 
-    // Create main test step that runs all tests
-    const test_step = b.step("test", "Run all tests across all subprojects");
+    b.installArtifact(b.addExecutable(.{
+        .name = "zcli-docs",
+        .root_module = b.createModule(.{ .root_source_file = b.path("tools/docs.zig"), .target = b.graph.host }),
+    }));
 
-    // The packages test in-process: depend on the `test` step each package's
-    // own build.zig defines. (`builder.top_level_steps` is how a parent
-    // reaches a dependency's named steps.) The vterm example is included
-    // here because it depends on packages/vterm, not on this root package.
-    const test_packages = [_]struct {
-        name: []const u8,
-        dep: *std.Build.Dependency,
-    }{
-        .{ .name = "core", .dep = core_dep },
-        .{ .name = "testing", .dep = testing_dep },
-        .{ .name = "vterm", .dep = vterm_dep },
-        .{ .name = "markdown", .dep = markdown_dep },
-        .{ .name = "progress", .dep = progress_dep },
-        .{ .name = "terminal", .dep = terminal_dep },
-        .{ .name = "prompts", .dep = prompts_dep },
-        .{ .name = "theme", .dep = theme_dep },
-        .{ .name = "ui", .dep = ui_dep },
-        .{ .name = "vterm_example", .dep = vterm_example_dep },
+    // Tests.
+    const all = b.step("test", "Run every package's tests, then the examples' and the CLI's");
+    const core = b.step("test-core", "Run the framework's own tests");
+    all.dependOn(core);
+    core.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = zcli })).step);
+    core.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("build/generate_test.zig"),
+        .target = b.graph.host,
+    }) })).step);
+
+    // Zig 0.16's fuzzer doesn't compile with error tracing.
+    const fuzz_root = b.createModule(.{ .root_source_file = b.path("src/zcli.zig"), .target = target, .optimize = optimize, .error_tracing = false });
+    for (zcli.import_table.keys(), zcli.import_table.values()) |name, module| fuzz_root.addImport(name, module);
+    b.step("fuzz", "Search for a command line that crashes the framework; pass --fuzz")
+        .dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = fuzz_root, .filters = &.{"any command line"} })).step);
+
+    const plugins = b.step("test-plugins", "Run the plugins' tests that touch no real credential store");
+    all.dependOn(plugins);
+    const native: ?[]const u8 = switch (target.result.os.tag) {
+        .macos => "keychain_macos.zig",
+        .windows => "credential_manager_windows.zig",
+        else => null,
     };
-    for (test_packages) |pkg| {
-        const pkg_test = pkg.dep.builder.top_level_steps.get("test") orelse
-            std.debug.panic("package '{s}' does not define a 'test' step", .{pkg.name});
-        const project_test_step = b.step(b.fmt("test-{s}", .{pkg.name}), b.fmt("Run tests for {s}", .{pkg.name}));
-        project_test_step.dependOn(&pkg_test.step);
-        test_step.dependOn(&pkg_test.step);
-    }
-
-    // Editor terminal integration lives in the root graph so prompts does not
-    // depend on testing (whose typed-command tier depends on core/prompts).
-    {
-        const fixture = b.addExecutable(.{
-            .name = "prompts-editor-fixture",
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("packages/prompts/test/editor_fixture.zig"),
-                .target = target,
-                .optimize = optimize,
-            }),
-        });
-        fixture.root_module.addImport("prompts", prompts_dep.module("prompts"));
-        const fixture_path = b.addOptions();
-        fixture_path.addOptionPath("path", fixture.getEmittedBin());
-        const test_module = b.createModule(.{
-            .root_source_file = b.path("packages/prompts/test/editor_pty.zig"),
-            .target = target,
-            .optimize = optimize,
-        });
-        test_module.addOptions("editor_fixture_path", fixture_path);
-        test_module.addImport("testing_e2e", testing_dep.module("e2e"));
-        const tests = b.addTest(.{ .root_module = test_module });
-        const check = b.step("check-editor", "Compile editor terminal integration and fixture without executing");
-        check.dependOn(&tests.step);
-        check.dependOn(&fixture.step);
-        const run = b.addRunArtifact(tests);
-        b.step("test-editor", "Run editor terminal integration tests").dependOn(&run.step);
-        test_step.dependOn(&run.step);
-        b.top_level_steps.get("test-prompts").?.step.dependOn(&run.step);
-    }
-
-    // Forward core's specialized steps so they run from the repo root too.
-    // Most are deliberately NOT part of the aggregate `test`: the secrets
-    // steps link native libraries / touch the OS keychain (ADR-0003), and the
-    // performance runs build ReleaseFast. `fuzz-smoke`/`fuzz` point at a test
-    // artifact that is already in `test`; the forwarded names are the focused
-    // deterministic and coverage-guided entry points.
-    var regression_step: *std.Build.Step = undefined;
-    var core_regression_step: *std.Build.Step = undefined;
-    for ([_][]const u8{ "test-secrets", "test-secrets-live", "benchmark", "regression", "fuzz-smoke", "fuzz", "test-invocation-policy", "test-metadata-validation" }) |name| {
-        const core_step = core_dep.builder.top_level_steps.get(name) orelse
-            std.debug.panic("core package does not define a '{s}' step", .{name});
-        const forwarded = b.step(name, core_step.description);
-        forwarded.dependOn(&core_step.step);
-        if (std.mem.eql(u8, name, "regression")) {
-            regression_step = forwarded;
-            core_regression_step = &core_step.step;
-        }
-    }
-
-    // The perf gate has two halves, and only the root can hold both. Core's
-    // half measures the parsing hot path in-process; this half measures the
-    // properties that only a linked artifact has — process startup time and
-    // binary size (`projects/zcli`'s `budget` step, see its test/budget.zig).
-    // Neither is observable from inside packages/core, and packages/core cannot
-    // reach projects/zcli anyway: it depends on this root package, so
-    // b.dependency'ing it back would be a cycle — the same constraint that
-    // makes `e2e` above a subprocess. Forward it the same way, pinned to the
-    // optimize/strip combination release.yml publishes so the numbers gated
-    // here are the numbers users get.
-    const budget_run = b.addSystemCommand(&.{b.graph.zig_exe});
-    budget_run.addArgs(&.{ "build", "budget", "-Doptimize=ReleaseSafe", "-Dstrip=true" });
-    budget_run.setCwd(b.path("projects/zcli"));
-    // Inherit stdio so the measured numbers reach the terminal (and the CI log)
-    // rather than being swallowed on success like an ordinary system command's
-    // output. For a perf gate the numbers ARE the artifact: "passed" tells you
-    // nothing about how much headroom is left before it stops passing.
-    budget_run.stdio = .inherit;
-    // Serialize the two halves behind core's. Zig runs independent steps in
-    // parallel, and a ReleaseSafe build of the whole CLI saturating every core
-    // while the micro-budgets are timing sub-microsecond parses is precisely
-    // how a perf gate earns its reputation for flaking — measured here, "Parse
-    // Complex Args" went from 0.08μs to 0.91μs against a 1.0μs budget purely
-    // from that contention. Depending on core's step makes the micro-budgets
-    // run to completion in a quiet process first.
-    budget_run.step.dependOn(core_regression_step);
-    regression_step.dependOn(&budget_run.step);
-
-    const ProjectInfo = struct {
-        name: []const u8,
-        path: []const u8,
+    // The Linux dispatcher is portable code, so it is tested on every host.
+    for ([_]?[]const u8{ "Secret.zig", "linux.zig", native }) |file| if (file) |name| {
+        plugins.dependOn(testFile(b, b.fmt("plugins/secrets/{s}", .{name}), zcli, optimize));
     };
+    plugins.dependOn(testFile(b, "plugins/upgrade/pipeline.zig", zcli, optimize));
+    plugins.dependOn(testFile(b, "plugins/upgrade/minisign.zig", zcli, optimize));
+    plugins.dependOn(testFile(b, "plugins/upgrade/upgrade_test.zig", zcli, optimize));
+    // Debug builds on Windows print a stack trace for a refused connection.
+    plugins.dependOn(testFile(b, "plugins/upgrade/pipeline_test.zig", zcli, .ReleaseSafe));
+    b.step("test-secrets-live", "Write to and delete from this machine's real credential store")
+        .dependOn(testFile(b, "plugins/secrets/live_test.zig", zcli, optimize));
 
-    // The example CLIs and projects/zcli depend on this root package itself
-    // (`.zcli = .{ .path = "../.." }`), so they cannot be b.dependency'd from
-    // here — that would be a package cycle. They build and test as
-    // subprocesses instead, which is also what makes them canonical (ADR-0004):
-    // they exercise the exact path an external consumer takes through this
-    // package, including its manifest and module exports.
-    const test_projects = [_]ProjectInfo{
-        .{ .name = "zcli", .path = "projects/zcli" },
-        .{ .name = "tasks", .path = "examples/tasks" },
-        .{ .name = "repostat", .path = "examples/repostat" },
-        .{ .name = "ghauth", .path = "examples/ghauth" },
-        .{ .name = "oauth-device", .path = "examples/oauth-device" },
-        .{ .name = "notes", .path = "examples/notes" },
-        .{ .name = "ext-plugin", .path = "examples/ext-plugin" },
-        .{ .name = "vault", .path = "examples/vault" },
-        .{ .name = "options-features", .path = "examples/options-features" },
-        .{ .name = "prompts-features", .path = "examples/prompts-features" },
-        .{ .name = "testing-demo", .path = "examples/testing-demo" },
-        .{ .name = "upgrade-demo", .path = "examples/upgrade-demo" },
-        // The `zcli init` scaffold's reference project: `init` embeds these files
-        // and substitutes the project's values in, so compiling it here guards the
-        // scaffold against framework API drift (issue #679 part 2).
-        .{ .name = "init-scaffold", .path = "examples/init-scaffold" },
-    };
-
-    // Add tests for each project that has them
-    for (test_projects) |project| {
-        // Create individual test step for this project
-        const project_test_step = b.step(b.fmt("test-{s}", .{project.name}), b.fmt("Run tests for {s}", .{project.name}));
-
-        // Print a message before running tests for this project, since the
-        // subprocess output is otherwise unattributed.
-        const print_start = b.addSystemCommand(&.{"echo"});
-        print_start.addArg(b.fmt("\n==> Running tests for {s} ({s})", .{ project.name, project.path }));
-
-        // Run the test step from the subproject directory. b.graph.zig_exe is
-        // the compiler running THIS build — a bare "zig" from PATH can resolve
-        // to a different toolchain under version managers like mise.
-        const project_test_run = b.addSystemCommand(&.{b.graph.zig_exe});
-        project_test_run.addArgs(&.{ "build", "test" });
-        project_test_run.setCwd(b.path(project.path));
-        project_test_run.step.dependOn(&print_start.step);
-
-        // Print success message after tests pass
-        const print_success = b.addSystemCommand(&.{"echo"});
-        print_success.addArg(b.fmt("    ✓ {s} tests passed", .{project.name}));
-        print_success.step.dependOn(&project_test_run.step);
-
-        project_test_step.dependOn(&print_success.step);
-        test_step.dependOn(&print_success.step);
+    for (packages) |name| {
+        const tests = b.dependency(name, options).builder.top_level_steps.get("test").?;
+        const step = b.step(b.fmt("test-{s}", .{name}), b.fmt("Run the tests of packages/{s}", .{name}));
+        step.dependOn(&tests.step);
+        all.dependOn(step);
     }
 
-    // Canonical example CLIs (ADR-0004): first-class, CI-compiled artifacts that
-    // are simultaneously the examples, the idiom source, and the drift-detector —
-    // a breaking framework change breaks `zig build build-examples` (run in CI),
-    // forcing the examples (and the context derived from them) back up to date.
-    // (The vterm example's demo executable is built here too; only its test
-    // suite runs in-process above.)
-    const example_projects = [_]ProjectInfo{
-        .{ .name = "tasks", .path = "examples/tasks" },
-        .{ .name = "repostat", .path = "examples/repostat" },
-        .{ .name = "ghauth", .path = "examples/ghauth" },
-        .{ .name = "oauth-device", .path = "examples/oauth-device" },
-        .{ .name = "notes", .path = "examples/notes" },
-        .{ .name = "ext-plugin", .path = "examples/ext-plugin" },
-        .{ .name = "vault", .path = "examples/vault" },
-        .{ .name = "options-features", .path = "examples/options-features" },
-        .{ .name = "prompts-features", .path = "examples/prompts-features" },
-        .{ .name = "testing-demo", .path = "examples/testing-demo" },
-        .{ .name = "upgrade-demo", .path = "examples/upgrade-demo" },
-        .{ .name = "init-scaffold", .path = "examples/init-scaffold" },
-        .{ .name = "vterm_example", .path = "packages/vterm/example" },
-    };
-
-    // Create build step for examples
-    const build_examples_step = b.step("build-examples", "Build all example projects");
-
-    for (example_projects) |example| {
-        // Create individual build step for this example
-        const example_build_step = b.step(b.fmt("build-{s}", .{example.name}), b.fmt("Build {s} example", .{example.name}));
-
-        // Run the build for this example
-        const example_build_run = b.addSystemCommand(&.{b.graph.zig_exe});
-        example_build_run.addArgs(&.{"build"});
-        example_build_run.setCwd(b.path(example.path));
-
-        example_build_step.dependOn(&example_build_run.step);
-        build_examples_step.dependOn(&example_build_run.step);
+    // The examples and the CLI depend on this package, so they build the way
+    // any app does: with their own `zig build`.
+    const build_examples = b.step("build-examples", "Build every example");
+    for (examples) |name| {
+        const dir = b.fmt("examples/{s}", .{name});
+        build_examples.dependOn(zigBuild(b, dir, &.{}));
+        const step = b.step(b.fmt("test-{s}", .{name}), b.fmt("Run the tests of {s}", .{dir}));
+        step.dependOn(zigBuild(b, dir, &.{"test"}));
+        all.dependOn(step);
     }
-
-    const cli_projects = [_]ProjectInfo{
-        .{ .name = "zcli", .path = "projects/zcli" },
-    };
-
-    // Create build step for CLI projects
-    const build_cli_step = b.step("build-cli", "Build all CLI tool projects");
-
-    for (cli_projects) |cli| {
-        // Create individual build step for this CLI
-        const cli_build_step = b.step(b.fmt("build-{s}", .{cli.name}), b.fmt("Build {s} CLI", .{cli.name}));
-
-        // Run the build for this CLI
-        const cli_build_run = b.addSystemCommand(&.{b.graph.zig_exe});
-        cli_build_run.addArgs(&.{"build"});
-        cli_build_run.setCwd(b.path(cli.path));
-
-        cli_build_step.dependOn(&cli_build_run.step);
-        build_cli_step.dependOn(&cli_build_run.step);
-    }
-
-    // projects/zcli's end-to-end suite (builds scaffolded projects against the
-    // built zcli binary; slow — required after prompt/render/help changes) has
-    // no step at the root, so contributors running `zig build test` here never
-    // see it. It can't be forwarded with `top_level_steps.get` the way core's
-    // specialized steps are above: projects/zcli depends on this root package
-    // (`.zcli = .{ .path = "../.." }`), so b.dependency'ing it back here would
-    // be a package cycle — the same reason the test/build loops above run it
-    // as a subprocess instead. Forward it the same way: a subprocess `zig
-    // build e2e` from projects/zcli.
-    const e2e_step = b.step("e2e", "Run zcli's end-to-end tests (builds scaffolded projects; slow — run after prompt/render/help changes)");
-    const e2e_run = b.addSystemCommand(&.{b.graph.zig_exe});
-    e2e_run.addArgs(&.{ "build", "e2e" });
-    e2e_run.setCwd(b.path("projects/zcli"));
-    e2e_step.dependOn(&e2e_run.step);
-
-    // The pre-push step: everything a PR is gated on that also runs locally.
-    // Its name promises "all", so it has to mean it — `e2e` was omitted (#789),
-    // which made this a trap rather than a convenience. Nothing was actually
-    // ungated (CI runs `e2e` on all three OSes), but a contributor running
-    // `build-all` before pushing reasonably believed they had run it, and the
-    // suite it silently skipped is the one that catches prompt/render/help
-    // regressions no unit test can see.
-    //
-    // The description names the cost, so nobody reaches for this expecting
-    // `test`'s runtime. Deliberately still out: `test-secrets` (touches the
-    // host keychain) and `benchmark`/`regression` (build ReleaseFast) — the
-    // same reasons they are excluded from the aggregate `test` step above.
-    const build_all_step = b.step("build-all", "Build and test everything: unit suites, examples, the CLI, and the end-to-end suite (slow — e2e scaffolds real projects and drives a PTY)");
-    build_all_step.dependOn(test_step);
-    build_all_step.dependOn(build_examples_step);
-    build_all_step.dependOn(build_cli_step);
-    build_all_step.dependOn(e2e_step);
-
-    // Make the default install step build everything important
-    const install_step = b.getInstallStep();
-    install_step.dependOn(build_cli_step);
-    install_step.dependOn(build_examples_step);
+    const cli = b.step("test-cli", "Run the zcli command's tests");
+    cli.dependOn(zigBuild(b, "projects/zcli", &.{"test"}));
+    all.dependOn(cli);
+    b.step("e2e", "Create, build, and test a new app with the zcli command")
+        .dependOn(zigBuild(b, "projects/zcli", &.{"e2e"}));
 }
 
-/// Re-export a module owned by one of the packages under `name` on this
-/// package, so `zcli_dep.module(name)` resolves for consumers. This is what
-/// `b.addModule` does minus creating a new module.
+fn pluginModule(b: *std.Build, name: []const u8, file: []const u8, zcli: *std.Build.Module) *std.Build.Module {
+    const module = b.addModule(name, .{ .root_source_file = b.path(file), .target = zcli.resolved_target, .optimize = zcli.optimize });
+    module.addImport("zcli", zcli);
+    return module;
+}
+
+fn linkSecureStore(module: *std.Build.Module) void {
+    switch (module.resolved_target.?.result.os.tag) {
+        .macos => {
+            module.linkFramework("Security", .{});
+            module.linkFramework("CoreFoundation", .{});
+        },
+        .windows => module.linkSystemLibrary("advapi32", .{}),
+        else => {},
+    }
+}
+
+fn testFile(b: *std.Build, file: []const u8, zcli: *std.Build.Module, optimize: std.builtin.OptimizeMode) *std.Build.Step {
+    const live = std.mem.endsWith(u8, file, "live_test.zig");
+    const module = b.createModule(.{
+        .root_source_file = b.path(file),
+        .target = zcli.resolved_target,
+        .optimize = optimize,
+        // The live test reads its own environment.
+        .link_libc = if (live) true else null,
+    });
+    module.addImport("zcli", zcli);
+    if (std.mem.startsWith(u8, file, "plugins/secrets/")) linkSecureStore(module);
+    const run = b.addRunArtifact(b.addTest(.{ .root_module = module }));
+    if (live) run.has_side_effects = true;
+    return &run.step;
+}
+
+fn zigBuild(b: *std.Build, dir: []const u8, args: []const []const u8) *std.Build.Step {
+    const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build" });
+    run.addArgs(args);
+    run.setCwd(b.path(dir));
+    run.setName(b.fmt("zig build {s} ({s})", .{ if (args.len > 0) args[0] else "", dir }));
+    run.has_side_effects = true;
+    return &run.step;
+}
+
 fn expose(b: *std.Build, name: []const u8, module: *std.Build.Module) void {
     b.modules.put(b.graph.arena, b.dupe(name), module) catch @panic("OOM");
 }
-
-// Re-export build utilities from core package for external projects.
-// When external projects do `const zcli = @import("zcli");` in their build.zig,
-// they're importing this root build.zig from the tarball/git archive — and this
-// file reaches core's build.zig the same way, as the `zcli_core` dependency's
-// build module (a source-path @import would clash with core also being a
-// package: a file can only belong to one module).
-const zcli_core = @import("zcli_core");
-pub const generate = zcli_core.generate;
-pub const addCommandTests = zcli_core.addCommandTests;
-pub const GenerateError = zcli_core.GenerateError;
-pub const GenerateConfig = zcli_core.GenerateConfig;
-pub const CommandTestsConfig = zcli_core.CommandTestsConfig;
-pub const PluginConfig = zcli_core.PluginConfig;
-pub const ToolConfig = zcli_core.ToolConfig;
-pub const Builtin = zcli_core.Builtin;
-pub const builtin = zcli_core.builtin;
-pub const config = zcli_core.config;
-pub const SharedModule = zcli_core.SharedModule;

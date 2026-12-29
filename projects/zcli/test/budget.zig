@@ -1,14 +1,7 @@
 //! Startup-time and binary-size budgets for the shipped `zcli` binary.
 //!
 //! Run with `zig build budget -Doptimize=ReleaseSafe -Dstrip=true` (the exact
-//! shape release.yml publishes), or from the repo root as part of
-//! `zig build regression`.
-//!
-//! Why this lives here and not next to packages/core's parse benchmarks: those
-//! measure the framework in-process, and neither startup nor binary size is
-//! observable that way — both are properties of a linked, optimized artifact.
-//! `projects/zcli` is the one place in the tree that produces one, and it
-//! produces THE one: the binary users install.
+//! shape release.yml publishes).
 //!
 //! Both budgets are fail-closed. There is no "binary not found, skipping" path
 //! and no environment flag that softens them, on the same reasoning as the

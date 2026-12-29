@@ -23,8 +23,8 @@ pub const Notes = struct {
 pub const filename = "notes.json";
 
 /// Load the notes file into `arena`-owned memory, or an empty set if it does
-/// not exist yet. `io` is `context.io` (a `std.Io`) and `arena` is
-/// `context.allocator`, so the result is reclaimed when the command ends —
+/// not exist yet. `io` is `ctx.io` (a `std.Io`) and `arena` is
+/// `ctx.allocator`, so the result is reclaimed when the command ends —
 /// never free it yourself (see `zcli guide arena`).
 pub fn load(io: std.Io, arena: std.mem.Allocator) !Notes {
     const cwd = std.Io.Dir.cwd();

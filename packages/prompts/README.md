@@ -94,7 +94,7 @@ var result = try p.edit(.{
     .default = initial_document,
     .extension = ".md",
 });
-defer result.deinit(allocator); // context.allocator for context.prompts()
+defer result.deinit(allocator); // ctx.allocator for ctx.prompts()
 switch (result) {
     .edited => |document| try saveDocument(document),
     .failed => |failure| {
@@ -148,7 +148,7 @@ job is the conversation, a prompt whose fallback would silently pick something
 destructive. Those guard once, before the first question:
 
 ```zig
-const p = ...; // context.prompts() in a zcli command
+const p = ...; // ctx.prompts() in a zcli command
 
 // One call, up front: fails before anything is asked.
 try p.requireInteractive(); // error.NotInteractive when piped
@@ -183,9 +183,9 @@ app theme and the detected terminal capabilities (including `NO_COLOR`) — ever
 prompt made through that instance is themed:
 
 ```zig
-// In a zcli command, context.prompts() returns an instance already carrying
+// In a zcli command, ctx.prompts() returns an instance already carrying
 // the app theme:
-const p = context.prompts();
+const p = ctx.prompts();
 const idx = try p.select(.{
     .message = "Pick:",
     .choices = &.{ "a", "b" },

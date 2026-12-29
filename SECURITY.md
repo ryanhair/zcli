@@ -57,7 +57,7 @@ are signed with [minisign](https://jedisct1.github.io/minisign/) (Ed25519):
   refusing the install otherwise (CWE-294). `scripts/release.sh` checks the
   same binding before publishing, so a mistyped tag fails at signing time rather
   than for every user afterwards.
-- Apps built with zcli's `zcli_github_upgrade` plugin must explicitly choose a
+- Apps built with zcli's `zcli_upgrade` plugin must explicitly choose a
   verification mode — `.{ .minisign = "<public key>" }` or the explicit opt-out
   `.checksum_only` — there is no silent default that skips verification.
 
@@ -68,7 +68,7 @@ are documented in [docs/RELEASE-SIGNING.md](docs/RELEASE-SIGNING.md),
 
 **Scope note**: this signing scheme covers zcli's own `zcli-v*` CLI releases.
 It does not automatically extend to apps built *with* zcli — those apps must
-configure `zcli_github_upgrade`'s `verification` option (and run their own
+configure `zcli_upgrade`'s `verification` option (and run their own
 signing ceremony) to get the same guarantee for their own releases.
 
 The library releases (the `vX.Y.Z` tags consumed via `build.zig.zon`) are not

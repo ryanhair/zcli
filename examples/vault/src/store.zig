@@ -8,6 +8,7 @@
 //! names on <TAB>.
 
 const std = @import("std");
+const zcli = @import("zcli");
 
 pub const IndexData = struct {
     names: [][]const u8 = &.{},
@@ -45,6 +46,14 @@ pub fn save(_: std.mem.Allocator, io: std.Io, data: IndexData) !void {
     var fw = file.writer(io, &buf);
     try fw.interface.print("{f}", .{std.json.fmt(data, .{ .whitespace = .indent_2 })});
     try fw.interface.flush();
+}
+
+/// Offer the names already in the vault.
+pub fn completeName(ctx: *zcli.Context, _: []const u8) ![]const zcli.Candidate {
+    const loaded = try load(ctx.allocator, ctx.io);
+    const out = try ctx.allocator.alloc(zcli.Candidate, loaded.value.names.len);
+    for (loaded.value.names, out) |name, *candidate| candidate.* = .{ .value = name };
+    return out;
 }
 
 pub fn contains(names: []const []const u8, name: []const u8) bool {

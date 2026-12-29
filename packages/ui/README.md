@@ -4,10 +4,10 @@ The terminal-native layout engine behind zcli's CLI/TUI hybrid ([ADR-0013](../..
 
 > **Status: shipped.** ADR-0013 is accepted and both interactive packages
 > (`progress`, `prompts`) render on this engine. Exposed on the zcli umbrella
-> as `zcli.ui`; in a command, `context.ui()` returns a pre-wired `App`.
+> as `zcli.ui`; in a command, `ctx.liveUi(.{})` returns a pre-wired `App`.
 
 For commands that print a list and exit, use the one-shot `StaticTable` through
-`context.table().print(columns, rows)`. It fits the terminal width, supports
+`ctx.table().print(columns, rows)`. It fits the terminal width, supports
 wrapping or truncating chosen columns, and prints complete uncolored text to
 pipes and files. It does not start an `App` session. Standalone callers can
 construct `ui.StaticTable` with a writer, allocator, theme, and optional width.
@@ -117,7 +117,7 @@ try ui.row(a, .{ .gap = 1 }, &.{
 ## Full-screen mode
 
 The hybrid shares the screen; a full-screen TUI takes it over on the same
-engine ([ADR-0015](../../docs/adr/0015-full-screen-tui-mode.md)). `context.uiFullScreen()`
+engine ([ADR-0015](../../docs/adr/0015-full-screen-tui-mode.md)). `ctx.fullScreenUi(.{})`
 (or `ui.App.initFullScreen`) enters the alternate screen and raw mode, grants
 the frame the whole viewport, and drives a `view → nextEvent → update` loop
 (`app.run` owns it for you, with an optional tick clock). `emit` is an error —

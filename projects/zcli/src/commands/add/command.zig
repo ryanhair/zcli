@@ -1,92 +1,78 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
-
-const wizard = @import("_wizard.zig");
-const generate = @import("_generate.zig");
-const scaffold = @import("scaffold");
-const parsePath = scaffold.spec.parsePath;
-const buildFilePath = scaffold.spec.buildFilePath;
+const project = @import("../../project.zig");
 
 pub const meta = .{
-    .description = "Add a new command to your zcli project",
-    .examples = &.{
-        "add command",
-        "add command deploy",
-        "add command users/create --description \"Create a user\"",
-    },
-    .args = .{
-        .path = "Command path (e.g., 'deploy' or 'users/create'). Omit to be prompted.",
-    },
-    .options = .{
-        .description = .{ .description = "Description of the command", .short = 'd' },
-    },
+    .description = "Create a command file",
+    .examples = &.{ "add command deploy", "add command users create --description 'Create a user'" },
+    .args = .{ .path = .{ .description = "Command path, one word per level", .validate = checkPath } },
+    .options = .{ .description = .{ .short = 'd', .description = "One-line description for --help" } },
 };
 
-pub const Args = struct {
-    path: ?[]const u8 = null,
-};
+pub const Args = struct { path: []const []const u8 };
+pub const Options = struct { description: []const u8 = "TODO: describe this command" };
 
-pub const Options = struct {
-    description: ?[]const u8 = null,
-};
+const Created = struct { file: []const u8 };
 
-// ---------------------------------------------------------------------------
-// Entry point
-// ---------------------------------------------------------------------------
+const template =
+    \\const zcli = @import("zcli");
+    \\
+    \\pub const meta = .{{
+    \\    .description = "{f}",
+    \\}};
+    \\
+    \\pub const Args = struct {{}};
+    \\pub const Options = struct {{}};
+    \\
+    \\pub fn execute(_: Args, _: Options, ctx: *zcli.Context) !void {{
+    \\    try ctx.stdout().writeAll("Not written yet\n");
+    \\}}
+    \\
+;
 
-pub fn execute(args: Args, options: Options, context: *Context) !void {
-    var arena_state = std.heap.ArenaAllocator.init(context.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-
-    const io = context.io;
-
-    // Preflight: must be inside a zcli project.
-    std.Io.Dir.cwd().access(io, "src/commands", .{}) catch {
-        return context.fail("Error: Not in a zcli project directory\nRun this command from the root of your zcli project (where build.zig is)", .{});
-    };
-
-    // Interactive on a TTY, classic skeleton when piped. Args and options are
-    // added afterward with `add arg`/`add option` (ADR-0005) or, interactively,
-    // through the wizard's own prompts.
-    if (!context.prompts().isInteractive()) {
-        return skeleton(arena, context, args, options);
+pub fn execute(args: Args, options: Options, ctx: *zcli.Context) !Created {
+    if (args.path.len == 0) return ctx.failWith(.{ .code = "usage", .status = 2 }, "name the command, like `zcli add command users create`", .{});
+    try project.require(ctx);
+    const a = ctx.allocator;
+    const cwd = std.Io.Dir.cwd();
+    const stem = try std.fmt.allocPrint(a, "src/commands/{s}", .{try std.mem.join(a, "/", args.path)});
+    const file = try std.fmt.allocPrint(a, "{s}.zig", .{stem});
+    if (cwd.access(ctx.io, stem, .{})) |_|
+        return ctx.failWith(.{ .code = "exists" }, "{s}/ is a group; give it its own behavior in {s}/index.zig", .{ stem, stem })
+    else |_| {}
+    // A command that gains subcommands becomes its directory's index.zig.
+    for (1..args.path.len) |n| {
+        const parent = try std.fmt.allocPrint(a, "src/commands/{s}", .{try std.mem.join(a, "/", args.path[0..n])});
+        const parent_file = try std.fmt.allocPrint(a, "{s}.zig", .{parent});
+        if (cwd.access(ctx.io, parent_file, .{})) |_|
+            return ctx.failWith(.{ .code = "exists" }, "{s} is a command; move it to {s}/index.zig first", .{ parent_file, parent })
+        else |_| {}
     }
-
-    return wizard.run(arena, context, &context.theme, args.path, options.description);
+    try cwd.createDirPath(ctx.io, std.fs.path.dirname(file).?);
+    const text = try std.fmt.allocPrint(a, template, .{std.zig.fmtString(options.description)});
+    cwd.writeFile(ctx.io, .{ .sub_path = file, .data = text, .flags = .{ .exclusive = true } }) catch |err| return switch (err) {
+        error.PathAlreadyExists => ctx.failWith(.{ .code = "exists" }, "{s} already exists", .{file}),
+        else => err,
+    };
+    return .{ .file = file };
 }
 
-// ---------------------------------------------------------------------------
-// Non-interactive skeleton (piped stdin; preserves the scriptable behavior)
-// ---------------------------------------------------------------------------
-
-fn skeleton(arena: std.mem.Allocator, context: *Context, args: Args, options: Options) !void {
-    const io = context.io;
-
-    const raw_path = args.path orelse {
-        return context.fail("Error: A command path is required when input is not interactive\nUsage: zcli add command <path> [--description \"...\"]", .{});
-    };
-
-    const parts = parsePath(arena, raw_path) catch |e| switch (e) {
-        error.ReservedCommandPath => return context.fail("Error: Command path uses a Zig reserved word: '{s}'\n  Reserved words compile to invalid identifiers in the generated registry.", .{raw_path}),
-        else => return context.fail("Error: Invalid command path: '{s}'", .{raw_path}),
-    };
-
-    const file_path = try buildFilePath(arena, parts);
-    if (generate.fileExists(io, file_path)) {
-        return context.fail("Error: Command already exists: {s}", .{file_path});
-    }
-
-    const description = options.description orelse "TODO: Add description";
-    const content = try generate.generateSource(arena, parts, description, &.{}, &.{});
-    const new_groups = try generate.writeCommandFile(arena, io, parts, file_path, content);
-    try wizard.finish(context.stdout(), &context.theme, parts, file_path, new_groups);
+pub fn render(created: Created, ctx: *zcli.Context) !void {
+    try ctx.stdout().print("Created {s}\n", .{created.file});
 }
 
-// The wizard and its prompt/render helpers live in wizard.zig; source
-// rendering and file placement in generate.zig.
-test {
-    _ = wizard;
-    _ = generate;
+/// The build's own rule for command file names.
+fn checkPath(path: []const []const u8) ?[]const u8 {
+    for (path) |name| {
+        if (name.len == 0 or !std.ascii.isAlphabetic(name[0])) return "each word must start with a letter";
+        for (name) |c| if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_') return "use only letters, digits, '-', and '_'";
+        if (std.mem.eql(u8, name, "index")) return "'index' names a group's own command file";
+    }
+    return null;
+}
+
+test checkPath {
+    try std.testing.expect(checkPath(&.{ "users", "create" }) == null);
+    try std.testing.expect(checkPath(&.{ "users", "../x" }) != null);
+    try std.testing.expect(checkPath(&.{"index"}) != null);
 }

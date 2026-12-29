@@ -1,5 +1,7 @@
 # Bundled plugins keep the single-import rule; `plugin_abi` gets an admission test
 
+> Replaced by [ADR-0041](0041-one-module-and-a-command-table.md).
+
 Status: accepted
 
 Bundled plugins — `zcli_help`, `zcli_config`, `zcli_completions`, `zcli_docs`

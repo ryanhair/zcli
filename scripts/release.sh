@@ -49,7 +49,7 @@ warn()    { echo -e "${YELLOW}! $1${NC}" >&2; }
 # Token-exact, not substring, so `zcli-v0.2` cannot satisfy `zcli-v0.20.0` nor
 # the reverse. Behaviorally identical to install.sh's verify_signature,
 # install.ps1's Test-Signature, and verifyTrustedComment in
-# packages/core/src/plugins/zcli_github_upgrade/minisign.zig. The four copies
+# plugins/upgrade/minisign.zig. The four copies
 # exist only because sh, PowerShell and Zig share no runtime — keep them in step.
 #
 # Only meaningful AFTER `minisign -V` has succeeded on the same file: that is

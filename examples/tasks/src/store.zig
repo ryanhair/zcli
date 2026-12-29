@@ -1,5 +1,6 @@
 const std = @import("std");
-const theme = @import("theme");
+const zcli = @import("zcli");
+const theme = zcli.theme;
 
 pub const Status = enum {
     todo,
@@ -15,7 +16,7 @@ pub const Status = enum {
     }
 
     /// Wrap `text` in this status's semantic color. Render with
-    /// `.render(writer, &context.theme)` so it adapts to terminal capability.
+    /// `.render(writer, &ctx.theme)` so it adapts to terminal capability.
     pub fn themed(self: Status, text: []const u8) theme.Styled([]const u8) {
         return switch (self) {
             .todo => theme.styled(text).muted(),
@@ -71,56 +72,32 @@ pub const ProjectData = struct {
 
 const FILENAME = "tasks.json";
 
-pub const LoadResult = struct {
-    value: ProjectData,
-    _parsed: ?std.json.Parsed(ProjectData),
-
-    pub fn deinit(self: *LoadResult) void {
-        if (self._parsed) |*p| p.deinit();
-    }
-};
-
-pub fn load(allocator: std.mem.Allocator, io: std.Io) !LoadResult {
-    const cwd = std.Io.Dir.cwd();
-    const content = cwd.readFileAlloc(io, FILENAME, allocator, .limited(1024 * 1024)) catch {
-        return .{ .value = .{}, ._parsed = null };
+pub fn load(ctx: *zcli.Context) !ProjectData {
+    const text = std.Io.Dir.cwd().readFileAlloc(ctx.io, FILENAME, ctx.allocator, .limited(1 << 20)) catch |err| switch (err) {
+        error.FileNotFound => return .{},
+        else => return err,
     };
-    defer allocator.free(content);
-    if (content.len == 0) return .{ .value = .{}, ._parsed = null };
-    const parsed = std.json.parseFromSlice(ProjectData, allocator, content, .{
-        .allocate = .alloc_always,
-    }) catch return .{ .value = .{}, ._parsed = null };
-    return .{ .value = parsed.value, ._parsed = parsed };
+    return std.json.parseFromSliceLeaky(ProjectData, ctx.allocator, text, .{}) catch
+        ctx.fail("{s} is not a valid task file", .{FILENAME});
 }
 
-pub fn save(_: std.mem.Allocator, io: std.Io, data: ProjectData) !void {
-    const cwd = std.Io.Dir.cwd();
-    const file = try cwd.createFile(io, FILENAME, .{});
-    defer file.close(io);
-    var buf: [4096]u8 = undefined;
-    var fw = file.writer(io, &buf);
-    try fw.interface.print("{f}", .{std.json.fmt(data, .{ .whitespace = .indent_2 })});
-    try fw.interface.flush();
+pub fn save(ctx: *zcli.Context, data: ProjectData) !void {
+    const text = try std.json.Stringify.valueAlloc(ctx.allocator, data, .{ .whitespace = .indent_2 });
+    try std.Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = FILENAME, .data = text });
 }
 
-pub fn findById(tasks: []const Task, id: u32) ?*const Task {
-    for (tasks) |*task| {
-        if (task.id == id) return task;
-    }
-    return null;
+pub fn require(ctx: *zcli.Context, data: ProjectData, id: u32) !*Task {
+    for (data.tasks) |*task| if (task.id == id) return task;
+    return ctx.failWith(.{ .code = "not_found" }, "Task #{d} not found", .{id});
 }
 
-pub fn statusFromString(s: []const u8) ?Status {
-    if (std.mem.eql(u8, s, "todo")) return .todo;
-    if (std.mem.eql(u8, s, "in_progress") or std.mem.eql(u8, s, "in-progress")) return .in_progress;
-    if (std.mem.eql(u8, s, "done")) return .done;
-    return null;
-}
-
-pub fn priorityFromString(s: []const u8) ?Priority {
-    if (std.mem.eql(u8, s, "low")) return .low;
-    if (std.mem.eql(u8, s, "medium")) return .medium;
-    if (std.mem.eql(u8, s, "high")) return .high;
-    if (std.mem.eql(u8, s, "critical")) return .critical;
-    return null;
+/// Offer live task ids, each labelled with its title.
+pub fn completeId(ctx: *zcli.Context, _: []const u8) ![]const zcli.Candidate {
+    const data = try load(ctx);
+    const out = try ctx.allocator.alloc(zcli.Candidate, data.tasks.len);
+    for (data.tasks, out) |task, *candidate| candidate.* = .{
+        .value = try std.fmt.allocPrint(ctx.allocator, "{d}", .{task.id}),
+        .description = task.title,
+    };
+    return out;
 }

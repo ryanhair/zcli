@@ -6,16 +6,35 @@ All notable changes to zcli are documented here.
 
 ## Unreleased
 
-### Added
-- Enum array options support repeated flags, opt-in delimited values, and scalar-style diagnostics and suggestions. Help and completions expose their choices.
-- Environment array options respect the same opt-in delimiter metadata as CLI values. Invalid arrays are ignored as a whole; CLI occurrences replace the environment array before accumulating repeated flags.
+### Breaking
 
-### Changed
-- Update the pinned serde dependency to v1.2.2 and document Zig's automatic dependency sharing when applications use the same package hash and build arguments.
+The framework has been rebuilt, and every app needs changes ([ADR-0041](https://github.com/ryanhair/zcli/blob/main/docs/adr/0041-one-module-and-a-command-table.md)).
+
+- `build.zig` calls `zcli.app(b, .{ .name, .description, .plugins })`. This replaces `zcli.generate`, `zcli.builtin`, `addCommandTests`, and `src/main.zig`.
+- `execute` takes `ctx: *zcli.Context`. The `command_registry` import is gone.
+- `shared_modules` is gone. Use relative imports.
+- Plugins are a struct with `init`, `resolve`, `before`, `after`, and `deinit`, reached with `ctx.plugin(T)`.
+- `context.ui()` is `ctx.liveUi(.{})`, and `context.uiFullScreen()` is `ctx.fullScreenUi(.{})`.
+- The app theme is `pub const theme` in `src/theme.zig`.
+- In-process tests use `zcli.testing.run`. The `zcli_testing_unit` module is gone, and `testing_e2e` is now `zcli_testing_terminal`.
+- `--version` prints `myapp 1.2.3`, without a `v`.
+- Config files are JSON only. `zig build docs` writes Markdown only.
+- App-wide exit codes and failure policies are gone. Use `ctx.failWith` in the command.
+- `zcli mv`, `rm`, `tree`, and `add arg`, `option`, `group`, and `plugin` are gone, and so is the `init` wizard.
+
+### Added
+
+- Commands that return a value get `--json`, including for errors.
+- `--explain` shows where each value came from without running the command.
+- `--schema` prints every command as JSON.
+- All input mistakes are reported at once.
+- Apps can run `<name>-<command>` from PATH with `.external_commands = true`.
+- Enum lists work as options, including from the environment with `.delimiter`.
 
 ### Fixed
-- The Linux PTY testing harness compiles when libc is linked. The testing suite now exercises both linkage modes with a non-skipping ioctl regression test.
-- Shared command helpers and positive boolean naming are documented, with a compiled example showing one helper module used by two commands.
+
+- The Linux PTY testing harness compiles when libc is linked.
+
 ## v0.26.0 — 2026-10-02
 
 ### Breaking

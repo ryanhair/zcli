@@ -100,8 +100,8 @@ cat ~/.minisign/zcli.pub
    (the signing script self-verifies against it, and it is the file users verify
    with).
 2. **`install.sh`** — set `MINISIGN_PUBKEY="RWR..."` (the base64 blob) near the top.
-3. **`projects/zcli/build.zig`** — set
-   `.verification = .{ .minisign = "RWR..." }` in the `github_upgrade` builtin,
+3. **`projects/zcli/src/plugins/upgrade.zig`** — set
+   `.verification = .{ .minisign = "RWR..." }`,
    so `zcli upgrade` enforces the signature natively. (`verification` has no
    default — every consuming app must pick `.minisign` or the explicit
    `.checksum_only` opt-out.)

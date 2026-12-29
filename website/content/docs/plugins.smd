@@ -1,6 +1,6 @@
 ---
 .title = "zcli — Plugins",
-.description = "zcli plugins: the built-in defaults, enabling them, auto-discovery with plugins_dir, build-time configuration, and writing your own plugins.",
+.description = "The plugins included with zcli, how to add and configure them, and how to write your own with options, state, hooks, and commands.",
 .date = @date("2026-07-05"),
 .author = "Ryan Hair",
 .layout = "plugins.shtml",

@@ -58,7 +58,7 @@ unchanged.
 - **`zcli_secrets` as the handoff** — `login` calls `set`, `whoami` calls `get`,
   `logout` calls `delete`. The plugin only ever stores/reads the opaque token; it
   neither knows nor cares that this one came from a device flow.
-- **`context.fail`** — every expected failure (denied, expired, timed out, no
+- **`ctx.fail`** — every expected failure (denied, expired, timed out, no
   `GITHUB_CLIENT_ID`, rejected token) is a clean one-line message and a non-zero
   exit, no stack trace.
 

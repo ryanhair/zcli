@@ -14,7 +14,7 @@
 //! `zig build examples` runs every `test` below.
 
 const std = @import("std");
-const zcli = @import("zcli");
+const http = @import("http");
 const HttpFixture = @import("zcli-testing").HttpFixture;
 
 // ---------------------------------------------------------------------------
@@ -42,7 +42,7 @@ fn fetchWidget(
     token: []const u8,
     id: u32,
 ) !Widget {
-    var client: zcli.http.Client = .init(allocator, io, .{});
+    var client: http.Client = .init(allocator, io, .{});
     defer client.deinit();
 
     const url = try std.fmt.allocPrint(allocator, "{s}/widgets/{d}", .{ base_url, id });

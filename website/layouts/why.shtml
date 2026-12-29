@@ -29,9 +29,9 @@
   <!-- PHILOSOPHY -->
   <section id="philosophy" style="padding-top:64px;">
     <h2>Philosophy</h2>
-    <p class="p"><b>Comptime over runtime.</b> The command tree, the argument parser, and the routing table are all generated at build time from your files and your structs. There's no filesystem scan at startup, no reflection, no registry object built on every run — the binary that ships already knows its own shape.</p>
+    <p class="p"><b>Comptime over runtime.</b> The command tree and the parser are built from your files and your structs. There is no scan at startup and no registry assembled on every run: the binary already knows its own shape.</p>
     <p class="p"><b>Conventions over registration.</b> A file in <code class="mono">commands/</code> is a command. A folder is a group. There's no <code class="mono">addCommand()</code> call to forget, no builder chain to keep in sync with the file that implements it — the two can't drift apart because they're the same artifact.</p>
-    <p class="p"><b>Batteries with opt-out.</b> Every package — <code class="mono">prompts</code>, <code class="mono">progress</code>, <code class="mono">theme</code>, <code class="mono">terminal</code>, <code class="mono">vterm</code> — works standalone, with no dependency on the framework. Use the whole thing, or take one package and leave the rest.</p>
+    <p class="p"><b>Batteries you can take apart.</b> Every library — <code class="mono">prompts</code>, <code class="mono">progress</code>, <code class="mono">theme</code>, <code class="mono">terminal</code>, <code class="mono">vterm</code> — works standalone, with no dependency on the framework. Use the whole thing, or take one and leave the rest.</p>
     <p class="p"><b>Stable Zig only.</b> zcli targets Zig 0.16.0 — the current stable release, no nightly required. That's a deliberate constraint: a framework you can't build tomorrow because it tracked a moving target isn't actually batteries-included.</p>
   </section>
 
@@ -39,7 +39,7 @@
   <section id="comparison" style="padding-top:64px;border-top:1px solid var(--border);">
     <h2>Comparison</h2>
     <p class="p"><a href="https://github.com/Hejsil/zig-clap" target="_blank" rel="noopener">zig-clap</a> is an argument parser, and the lightest of the three: describe flags in a comptime help-text DSL, get typed results back, build the rest of the CLI yourself. <b>If flag parsing is all you need, it's a great choice.</b> <a href="https://github.com/xcaeser/zli" target="_blank" rel="noopener">zli</a> is a batteries-included framework built around a runtime builder: commands are constructed with <code class="mono">Command.init(...)</code>, wired up with <code class="mono">addCommand</code>, flags registered with <code class="mono">addFlag</code> and read by name.</p>
-    <p class="p">zcli moves that work to the filesystem and the compiler. The directory tree <em>is</em> the command tree, discovered at build time with routing generated as ordinary Zig code. And the batteries extend past parsing into the whole terminal experience.</p>
+    <p class="p">zcli moves that work to the filesystem and the compiler. The directory tree <em>is</em> the command tree, found at build time and written out as ordinary Zig. And the batteries extend past parsing into the whole terminal experience.</p>
 
     <div class="table-scroll">
     <table class="cmp-table">
@@ -76,25 +76,25 @@
   <!-- NUMBERS -->
   <section id="numbers" style="padding-top:64px;border-top:1px solid var(--border);">
     <h2>Numbers</h2>
-    <p class="p">Every figure below is measured against zcli v0.19.0, built from the <a href="https://github.com/ryanhair/zcli/tree/main/examples/tasks" target="_blank" rel="noopener">showcase</a> and a minimal hello-world command. Expand a row for the exact commands used.</p>
+    <p class="p">Measured in December 2026 with Zig 0.16.0, on the app that <code class="mono">zcli init</code> creates: one command, plus completions. Expand a row for the exact commands.</p>
 
     <table class="num-table">
       <tbody>
         <tr>
-          <td class="metric">Hello-world binary, <code class="mono">ReleaseSmall</code></td>
-          <td class="value">215 KB</td>
+          <td class="metric">New app, <code class="mono">ReleaseSmall</code>, macOS arm64</td>
+          <td class="value">257 KB</td>
         </tr>
         <tr><td colspan="2" style="border:none;padding:0 0 14px;">
           <details class="repro"><summary>reproduce</summary>
-<pre>$ zcli init hello --description "hello world"
+<pre>$ zcli init hello
 $ cd hello && zig build -Doptimize=ReleaseSmall
 $ ls -la zig-out/bin/hello</pre>
           </details>
         </td></tr>
 
         <tr>
-          <td class="metric">Static musl binary, same command, <code class="mono">x86_64-linux-musl</code></td>
-          <td class="value">195 KB</td>
+          <td class="metric">The same as a static Linux binary, <code class="mono">x86_64-linux-musl</code></td>
+          <td class="value">248 KB</td>
         </tr>
         <tr><td colspan="2" style="border:none;padding:0 0 14px;">
           <details class="repro"><summary>reproduce</summary>
@@ -105,7 +105,7 @@ $ file zig-out/bin/hello   # statically linked</pre>
 
         <tr>
           <td class="metric">macOS runtime dependencies</td>
-          <td class="value">libSystem only</td>
+          <td class="value">system libraries only</td>
         </tr>
         <tr><td colspan="2" style="border:none;padding:0 0 14px;">
           <details class="repro"><summary>reproduce</summary>
@@ -129,9 +129,7 @@ $ file zig-out/bin/hello   # statically linked</pre>
         </tr>
         <tr><td colspan="2" style="border:none;padding:0;">
           <details class="repro"><summary>reproduce</summary>
-<pre>Linux, macOS, and Windows — unit tests + full e2e suite,
-including the interactive tier via a ConPTY backend on Windows.
-See .github/workflows/ci.yml</pre>
+<pre>See .github/workflows/ci.yml</pre>
           </details>
         </td></tr>
       </tbody>
@@ -149,7 +147,7 @@ See .github/workflows/ci.yml</pre>
         <tr><td class="zcli-v">v0.14.0 – v0.17.0</td><td>0.15.1</td></tr>
       </tbody>
     </table>
-    <p class="p" style="margin-top:20px;">Each release is tagged twice: <code class="mono">vX.Y.Z</code> is the framework library — the tag for your <code class="mono">build.zig.zon</code> — and <code class="mono">zcli-vX.Y.Z</code> carries the prebuilt meta-CLI binaries that <code class="mono">install.sh</code> downloads. The two ship in lockstep, tags are immutable once cut, and CI enforces the version pin doesn't drift silently between them.</p>
+    <p class="p" style="margin-top:20px;">Each release is tagged twice: <code class="mono">vX.Y.Z</code> is the framework library — the tag for your <code class="mono">build.zig.zon</code> — and <code class="mono">zcli-vX.Y.Z</code> carries the prebuilt <code class="mono">zcli</code> binaries that <code class="mono">install.sh</code> downloads. The two ship in lockstep, tags are immutable once cut, and CI enforces the version pin doesn't drift silently between them.</p>
     <a class="btn ghost" href="$site.page('changelog').link().suffix('#versioning')" style="margin-top:6px;display:inline-flex;">Versioning policy →</a>
   </section>
 </div>

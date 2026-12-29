@@ -1,6 +1,6 @@
 ---
 .title = "zcli — Build integration",
-.description = "Wiring zcli in build.zig: zcli.generate, application exit policy, shared modules for commands and local plugins, per-command tests, and docs generation.",
+.description = "The build.zig of a zcli app: the options of zcli.app, adding packages, generating command reference pages, and stripping.",
 .date = @date("2026-07-12"),
 .author = "Ryan Hair",
 .layout = "guide.shtml",
@@ -8,160 +8,67 @@
 
 # Build integration
 
-All of zcli's wiring happens in `build.zig`, at build time: command discovery, plugin registration, registry generation, contract validation. `zcli init` writes this file for you — this page is the reference for when you customize it.
-
-## zcli.generate
-
-The one required call. It scans your commands directory, validates every command, folds in plugins, and returns the generated registry module:
+This is a complete `build.zig`:
 
 ```zig
+const std = @import("std");
 const zcli = @import("zcli");
 
-const zcli_dep = b.dependency("zcli", .{ .target = target, .optimize = optimize });
-exe.root_module.addImport("zcli", zcli_dep.module("zcli"));
-
-const cmd_registry = try zcli.generate(b, exe, zcli_dep, .{
-    .commands_dir = "src/commands",
-    .plugins = &.{
-        zcli.builtin(.help, .{}),
-        zcli.builtin(.version, .{}),
-        zcli.builtin(.not_found, .{}),
-    },
-    .app_name = "myapp",
-    .app_description = "My CLI application",
-});
-exe.root_module.addImport("command_registry", cmd_registry);
+pub fn build(b: *std.Build) void {
+    _ = zcli.app(b, .{ .name = "myapp", .plugins = &.{.completions} });
+}
 ```
 
-The config:
+It gives you the executable and these steps:
 
-| Field | Type | Notes |
-|---|---|---|
-| `commands_dir` | required | directory scanned for command files |
-| `app_name` | required | your binary's name, used in help and errors |
-| `app_description` | required | one-liner shown at the top of `--help` |
-| `plugins` | `&.{}` | explicit plugin list — `zcli.builtin(...)` for shipped plugins, or `.{ .name, .dependency = b.dependency(...) }` for a third-party plugin shipped as its own Zig package |
-| `plugins_dir` | `null` | a folder of your own project-local plugins, auto-discovered |
-| `shared_modules` | `null` | modules importable from every command and project-local plugin |
-| `exit_codes` | `.{}` | framework failure statuses: usage 2, unknown command 3, reported command failure 1 by default |
-| `failure_policy_module` | `null` | application-owned descriptions, error-to-status mappings, and optional rendering |
-| `stdin_max_bytes` | `16 * 1024 * 1024` | maximum bytes read for a text option declared with `.stdin = true` |
+| Command | Effect |
+|---|---|
+| `zig build` | builds `zig-out/bin/myapp` |
+| `zig build run -- hello World` | builds and runs it |
+| `zig build test` | runs every `test` under `src/` |
 
-**There is no version field.** The app version is read from `build.zig.zon`'s `.version` at build time — one source of truth, surfaced as `context.app_version` and `--version`.
+`-Dtarget` and `-Doptimize` work as usual, and `-Dstrip` leaves debug information out of the binary. The app's version is the one in `build.zig.zon`.
 
-Commands import the result as `command_registry` — that's where the concrete [`Context`]($link.page('docs/context')) type lives:
+## Options
+
+| Field | Meaning |
+|---|---|
+| `name` | the executable's name |
+| `description` | shown at the top of `--help` |
+| `plugins` | [plugins]($link.page('docs/plugins')) to include; files in `src/plugins/` are added automatically |
+| `external_commands` | run `myapp-foo` from `PATH` for [an unknown `foo`]($link.page('docs/commands')) |
+| `response_files` | expand [`@file` arguments]($link.page('docs/args-options')) |
+| `strip`, `target`, `optimize` | override the command-line options |
+
+## Adding a package
+
+`zcli.app` returns the executable and its tests, which share one module. Add an import once and both have it:
 
 ```zig
-const Context = @import("command_registry").Context;
+const app = zcli.app(b, .{ .name = "myapp" });
+app.exe.root_module.addImport("toml", b.dependency("toml", .{}).module("toml"));
 ```
 
-### What the build checks
+Link libraries and add build options through `app.exe.root_module` too.
 
-Discovery and validation run at build time, so a malformed command is a compile error that names the file and the fix — `execute` without `Args`/`Options`, a `meta.options` entry naming a field that doesn't exist, a boolean named `no_x` (collides with the generated negation), an ill-formed [`exclusive` set]($link.page('docs/validation')). Helpers prefixed `_` are skipped; nesting is capped at 6 levels.
-
-## Shared modules
-
-Each command file is compiled as its **own module rooted at that file**, so a relative import of a sibling reaches outside the module and fails to compile:
+## Command reference pages
 
 ```zig
-// in src/commands/tags.zig
-const registry = @import("../registry.zig");
-// error: import of file outside module path
+zcli.docs(b, app.exe);
 ```
 
-An underscore-prefixed file such as `_shared.zig` is only excluded from discovery. It is not automatically a shared module. A relative import belongs to the importing command module, so two commands importing that same helper by file path produce Zig's "file exists in modules" error. Register the helper once and import it by name instead.
+This adds `zig build docs`, which writes a Markdown page for each command and an index to `zig-out/docs/`.
 
-Commands often share code — a storage layer, an API client. Declare it once as a module and every command can import it by name:
+## The generated file
 
-```zig
-const store_module = b.createModule(.{
-    .root_source_file = b.path("src/store.zig"),
-    .target = target,
-    .optimize = optimize,
-});
+Every build scans `src/` and writes `src/commands.gen.zig`, which holds the command table and `main`. Don't edit or commit it; the `.gitignore` from `zcli init` leaves it out. It is ordinary Zig with ordinary imports, so read it whenever you want to see what the build found.
 
-const cmd_registry = try zcli.generate(b, exe, zcli_dep, .{
-    .commands_dir = "src/commands",
-    .shared_modules = &[_]zcli.SharedModule{
-        .{ .name = "store", .module = store_module },
-    },
-    // ...
-});
+The build stops if a file can't be a command, for example when its name has a space in it, or when `users.zig` and `users/` both exist.
+
+## Adding zcli to an existing project
+
+```
+$ zig fetch --save https://github.com/ryanhair/zcli/archive/refs/tags/vX.Y.Z.tar.gz
 ```
 
-```zig
-// in any command or plugin discovered from plugins_dir:
-const store = @import("store");
-```
-
-Framework built-ins and plugins supplied by dependencies keep their own import declarations. The `shared_modules` list is wired into plugins discovered from this project's `plugins_dir`.
-
-## Per-command and shared-module unit tests
-
-`addCommandTests` discovers every command file and compiles each one's `test` blocks against the [testing harness]($link.page('docs/testing')) — with the `zcli-testing` module, your shared modules, and an in-memory secrets stub wired in:
-
-```zig
-_ = zcli.addCommandTests(b, exe, zcli_dep, .{
-    .commands_dir = "src/commands",
-    .target = target,
-    .optimize = optimize,
-    .shared_modules = &[_]zcli.SharedModule{
-        .{ .name = "store", .module = store_module },
-    },
-});
-```
-
-Then `zig build test` runs a test binary per command — a `test "creates a task"` block sitting right next to the `execute` it verifies.
-
-Pass `shared_modules` here too, matching what you gave `generate`. It does two jobs: the command-test stub only wires the shared modules you hand it, so a command that imports one won't compile under `zig build test` otherwise — and each module in the list is compiled as a test root of its own, so the `test` blocks inside `src/store.zig` run in the same step as the command tests. The test compile is rooted on a mirror of your module, so its tests see the same imports and build configuration the commands do while the module you created is left untouched. If you created it without `.target`/`.optimize` — legal, and usually the point, since a module that is only ever imported inherits both from whatever compilation pulls it in — the mirror takes the pair you gave `addCommandTests`, and your module goes on inheriting everywhere else.
-
-That mirror is a snapshot taken at the call: imports, C macros, include and library paths, rpaths, frameworks, and link objects are all copied into storage of their own, so configuring either module later never disturbs the other. Which means configuration you add to a shared module *after* calling `addCommandTests` reaches your commands but not that module's own tests — configure shared modules first, then wire the tests.
-
-## Docs generation
-
-The `docs` plugin adds a `docs` build step that renders your command metadata — descriptions, args, options, examples — as documentation. It is build-only: it wires the step and ships nothing in your binary. Register it in the `generate()` plugins list:
-
-```zig
-zcli.builtin(.docs, .{
-    .formats = &.{ "markdown", "man", "html" },
-    .output_dir = "docs",
-}),
-```
-
-Run it with `zig build docs` (it's off the default step, so ordinary builds stay fast). Each format gets a subdirectory: `docs/markdown/`, `docs/man/` (a section-1 page per command), and `docs/html/` — a static site styled to match this documentation, dark and terminal-native, with breadcrumb navigation. Enum-typed options and arguments list their valid choices in every format, and man-page dates honor `SOURCE_DATE_EPOCH` so the output is byte-for-byte reproducible. Because it reads the same registry your binary compiles from, generated docs can't drift from the commands they describe.
-
-## Built-in plugin tags
-
-`zcli.builtin(tag, config)` registers a shipped plugin. Eight tags: `.help`, `.version`, `.not_found`, `.completions`, `.config`, `.secrets`, `.github_upgrade`, and the build-only `.docs`. Most take no config (`.{}`); `github_upgrade` takes its repo and options:
-
-```zig
-zcli.builtin(.github_upgrade, .{
-    .repo = "you/yourapp",
-    .command_name = "upgrade",
-}),
-```
-
-See [Plugins]($link.page('docs/plugins')) for what each provides and [Ship & distribute]($link.page('docs/shipping')) for the upgrade/signing story.
-
-## Using serde in your application
-
-zcli pins serde v1.2.2 for TOML/YAML config parsing. If your application also
-uses serde, declare its own dependency in `build.zig.zon` and import it normally:
-
-```zig
-const zcli_dep = b.dependency("zcli", .{ .target = target, .optimize = optimize });
-const serde_dep = b.dependency("serde", .{ .target = target, .optimize = optimize });
-exe.root_module.addImport("zcli", zcli_dep.module("zcli"));
-exe.root_module.addImport("serde", serde_dep.module("serde"));
-```
-
-Zig automatically reuses the dependency and its exported module when both
-packages resolve to the same package hash and pass identical dependency build
-arguments, including `target` and `optimize`. Matching the version string alone
-is insufficient; use the serde pin in zcli's `packages/core/build.zig.zon` for
-the zcli release you depend on. No zcli-specific sharing API is needed.
-
-Different package hashes or build arguments create separate dependency
-instances. Your application may use a different serde release; the binary-size
-impact depends on which code each instance uses. This is separate from
-`shared_modules`, which makes modules importable by commands.
+Use the newest version from the [changelog]($link.page('changelog')). Then write the `build.zig` above and a first command in `src/commands/`, and ignore `*.gen.zig` in git. `zcli init` does all of this for a new app.

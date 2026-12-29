@@ -1,7 +1,6 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
-const store = @import("store");
+const store = @import("../store.zig");
 
 pub const meta = .{
     .description = "List the names of stored secrets",
@@ -20,22 +19,22 @@ pub const Options = struct {
     verbose: bool = false,
 };
 
-pub fn execute(_: Args, options: Options, context: *Context) !void {
-    const allocator = context.allocator;
-    var loaded = try store.load(allocator, context.io);
+pub fn execute(_: Args, options: Options, ctx: *zcli.Context) !void {
+    const allocator = ctx.allocator;
+    var loaded = try store.load(allocator, ctx.io);
     defer loaded.deinit();
 
     if (loaded.value.names.len == 0) {
-        try context.stdout().writeAll("No secrets stored. Run `vault set <name>` to add one.\n");
+        try ctx.stdout().writeAll("No secrets stored. Run `vault set <name>` to add one.\n");
         return;
     }
 
     for (loaded.value.names) |name| {
-        try context.stdout().print("{s}\n", .{name});
+        try ctx.stdout().print("{s}\n", .{name});
     }
 
     if (options.verbose) {
-        try context.stdout().print("({d} secret{s} stored)\n", .{
+        try ctx.stdout().print("({d} secret{s} stored)\n", .{
             loaded.value.names.len,
             if (loaded.value.names.len == 1) "" else "s",
         });

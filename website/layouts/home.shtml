@@ -100,14 +100,14 @@
 				<div class="eyebrow">CLI framework · Zig 0.16+</div>
 				<h1>Your folder structure <span class="amber">is</span>
 					your CLI.</h1>
-				<p class="lead">Files become commands. Folders become subcommand groups. Structs become type-checked flags. Help text, completions, "did you mean?", prompts, progress bars, and docs — wired up at compile time for zero-cost dispatch.</p>
+				<p class="lead">Files become commands. Folders become subcommand groups. Structs become type-checked flags. Help text, completions, "did you mean?", prompts, progress bars, and docs come with it, put together at build time.</p>
 				<div class="cta">
 					<a class="btn primary" href="$site.page('docs').link()">Get started →</a>
 					<a class="btn ghost" href="https://github.com/ryanhair/zcli" target="_blank" rel="noopener">Star on GitHub</a>
 				</div>
 				<div class="install-pill">
 					<span><span class="dollar">$</span>
-					curl -fsSL zcli.sh/install.sh | sh</span>
+					curl -fsSL https://zcli.sh/install.sh | sh</span>
 					<button class="copy" onclick="copyInstall(this)">copy</button>
 				</div>
 				<div class="chips">
@@ -117,8 +117,8 @@
 					built-in plugins</span>
 					<span class="chip"><b>7</b>
 					prompt types</span>
-					<span class="chip"><b>215 KB</b>
-					hello-world (v0.19.0)</span>
+					<span class="chip"><b>257 KB</b>
+					for a new app</span>
 				</div>
 			</div>
 
@@ -132,14 +132,18 @@
 Deploying api to staging
 
 <span class="c-prompt">$</span> <span class="c-cmd">myapp</span> dploy api
-<span class="c-err">Error:</span> unknown command 'dploy'
-  Did you mean <span class="c-cmd">deploy</span>? <span class="c-mut">(run with --help)</span>
+<span class="c-err">Error:</span> Unknown command 'dploy'
+       Did you mean '<span class="c-cmd">deploy</span>'?
 
 <span class="c-prompt">$</span> <span class="c-cmd">myapp</span> users create <span class="c-flag">--help</span>
-<span class="c-mut">USAGE</span>  myapp users create &lt;name&gt; [options]
-  <span class="c-flag">-a, --admin</span>     Grant admin role
-  <span class="c-flag">    --role</span>     owner · admin · member
-<span class="c-ok">✔</span> generated from your command metadata<span class="cursor"></span></pre>
+Create a user
+
+<span class="c-mut">Usage:</span>
+  myapp users create &lt;name&gt; [options]
+
+<span class="c-mut">Options:</span>
+  <span class="c-flag">-a, --admin</span>        Grant admin rights
+      <span class="c-flag">--role</span> &lt;role&gt;  What the user does [owner|admin|member]<span class="cursor"></span></pre>
 				</div>
 			</div>
 		</div>
@@ -151,7 +155,7 @@ Deploying api to staging
 			<div class="sec-head">
 				<div class="eyebrow">How it actually works</div>
 				<h2>No routing table. No registration calls.</h2>
-				<p>Hover a file to see the command it becomes. Dispatch is generated Zig code — there's no runtime filesystem scan, no reflection, nothing to register by hand.</p>
+				<p>Hover a file to see the command it becomes. The build finds the files. Nothing is scanned at runtime, and there is nothing to register by hand.</p>
 			</div>
 
 			<div class="foldermap" id="fm">
@@ -160,8 +164,8 @@ Deploying api to staging
 					<div class="fm-row on" data-cmd="deploy">
 						<span>├── <span class="fm-dir"></span>deploy.zig</span>
 					</div>
-					<div class="fm-row" data-cmd="init">
-						<span>├── init.zig</span>
+					<div class="fm-row" data-cmd="hello">
+						<span>├── hello.zig</span>
 					</div>
 					<div class="fm-row" data-cmd="users">
 						<span>└── <span class="fm-dir">users/</span></span>
@@ -184,7 +188,7 @@ Deploying api to staging<span class="cursor"></span></pre>
 			</div>
 			<div class="foldermap-caption">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>
-				No routing table. No registration calls. Dispatch is generated Zig code.
+				To rename a command, rename its file. To remove one, delete its file.
 			</div>
 		</div>
 	</section>
@@ -250,18 +254,19 @@ Deploying api to staging<span class="cursor"></span></pre>
     env: []<span class="kw">const</span> <span class="fn">u8</span> = <span class="str">"production"</span>,
 };
 
-<span class="kw">pub fn</span> <span class="fn">execute</span>(args: Args, options: Options, context: *Context) !<span class="kw">void</span> {
-    <span class="kw">try</span> context.<span class="fn">stdout</span>().<span class="fn">print</span>(
-        <span class="str">"target: {s}\n"</span>, .{ options.envv });
+<span class="kw">pub fn</span> <span class="fn">execute</span>(args: Args, options: Options, ctx: *zcli.Context) !<span class="kw">void</span> {
+    <span class="kw">try</span> ctx.<span class="fn">stdout</span>().<span class="fn">print</span>(
+        <span class="str">"Deploying {s} to {s}\n"</span>, .{ args.service, options.envv });
 }</pre>
 				</div>
 				<div class="errdemo">
 					<div class="code-head"><span class="fname">zig build</span><span class="lang">error</span></div>
-					<pre><span class="e-file">commands/deploy.zig:6:52</span>: <span class="e-msg">error: no field named 'envv' in struct 'commands.deploy.Options'</span>
-    try context.stdout().print("target: {s}\n", .{options.envv});
-                                                           <span class="e-msg">^~~~</span>
-<span class="e-line">commands/deploy.zig:2:16</span>: <span class="e-hint">note: struct declared here</span>
-<span class="e-hint">note: did you mean 'env'?</span></pre>
+					<pre><span class="e-file">src/commands/deploy.zig:9:60:</span> <span class="e-msg">error:</span> no field named 'envv' in struct 'commands.deploy.Options'
+        "Deploying {s} to {s}\n", .{ args.service, options.envv });
+                                                           ^~~~
+<span class="e-file">src/commands/deploy.zig:3:21:</span> note: struct declared here
+pub const Options = struct {
+                    ^~~~~~</pre>
 				</div>
 			</div>
 		</div>
@@ -286,13 +291,13 @@ Deploying api to staging<span class="cursor"></span></pre>
 				<a class="feat" href="$site.page('docs/args-options').link()">
 					<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>
 					<h3>Type-safe parsing</h3>
-					<p>Define args & options as Zig structs. Parsing is checked via comptime introspection — wrong types never compile.</p>
+					<p>Declare arguments and options as Zig structs. Every value is parsed and checked before your code runs, and all mistakes are reported at once.</p>
 					<span class="goto">→ docs</span>
 				</a>
-				<a class="feat" href="$site.page('docs/plugins').link()">
+				<a class="feat" href="$site.page('docs/args-options').link()">
 					<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-					<h3>Did-you-mean</h3>
-					<p>Auto-generated <code class="mono">--help</code>, <code class="mono">--version</code>, shell completions, and typo suggestions out of the box.</p>
+					<h3>Help that helps</h3>
+					<p><code class="mono">--help</code>, shell completions, and typo suggestions in every app. <code class="mono">--explain</code> shows where each value came from.</p>
 					<span class="goto">→ docs</span>
 				</a>
 				<a class="feat" href="$site.page('docs/prompts').link()">
@@ -321,8 +326,8 @@ Deploying api to staging<span class="cursor"></span></pre>
 				</a>
 				<a class="feat" href="$site.page('docs/build').link()">
 					<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h11l5 5v11H4z"/><path d="M14 4v5h5M8 13h8M8 17h8"/></svg>
-					<h3>Docs generation</h3>
-					<p>Emit markdown, man pages, and HTML straight from command metadata. Config loads transparently from JSON, TOML, or YAML.</p>
+					<h3>Docs and JSON</h3>
+					<p>Return data from a command and it has <code class="mono">--json</code>. <code class="mono">--schema</code> describes the whole app, and <code class="mono">zig build docs</code> writes a page for each command.</p>
 					<span class="goto">→ docs</span>
 				</a>
 				<span class="feat filler" aria-hidden="true"></span>
@@ -339,29 +344,29 @@ Deploying api to staging<span class="cursor"></span></pre>
 			</div>
 			<div class="numstrip">
 				<div class="ns-item">
-					<div class="ns-val">215 KB</div>
-					<div class="ns-label">ReleaseSmall hello-world</div>
-					<a class="measured" href="$site.page('why').link().suffix('#numbers')">✓ v0.19.0</a>
+					<div class="ns-val">257 KB</div>
+					<div class="ns-label">new app, ReleaseSmall</div>
+					<a class="measured" href="$site.page('why').link().suffix('#numbers')">✓ measured</a>
 				</div>
 				<div class="ns-item">
-					<div class="ns-val">195 KB</div>
-					<div class="ns-label">static musl binary</div>
-					<a class="measured" href="$site.page('why').link().suffix('#numbers')">✓ v0.19.0</a>
+					<div class="ns-val">248 KB</div>
+					<div class="ns-label">static Linux binary</div>
+					<a class="measured" href="$site.page('why').link().suffix('#numbers')">✓ measured</a>
 				</div>
 				<div class="ns-item">
-					<div class="ns-val">libSystem</div>
-					<div class="ns-label">only macOS runtime dep</div>
-					<a class="measured" href="$site.page('why').link().suffix('#numbers')">✓ v0.19.0</a>
+					<div class="ns-val">0</div>
+					<div class="ns-label">libraries to install beside it</div>
+					<a class="measured" href="$site.page('why').link().suffix('#numbers')">✓ measured</a>
 				</div>
 				<div class="ns-item">
 					<div class="ns-val">0</div>
 					<div class="ns-label">ANSI escapes with NO_COLOR set</div>
-					<a class="measured" href="$site.page('why').link().suffix('#numbers')">✓ v0.19.0</a>
+					<a class="measured" href="$site.page('why').link().suffix('#numbers')">✓ measured</a>
 				</div>
 				<div class="ns-item">
 					<div class="ns-val">3 OSes</div>
 					<div class="ns-label">CI, every commit</div>
-					<a class="measured" href="$site.page('why').link().suffix('#numbers')">✓ v0.19.0</a>
+					<a class="measured" href="$site.page('why').link().suffix('#numbers')">✓ measured</a>
 				</div>
 			</div>
 		</div>
@@ -372,12 +377,11 @@ Deploying api to staging<span class="cursor"></span></pre>
 		<div class="wrap">
 			<div class="metateaser">
 				<div>
-					<div class="eyebrow">The meta-CLI</div>
-					<h2 style="font-size:clamp(26px,3.4vw,36px);margin-bottom:14px;">The tool that scaffolds your CLI is itself a zcli app.</h2>
-					<p style="color:var(--muted);font-size:16px;line-height:1.65;margin-bottom:14px;"><code class="mono">zcli init</code>, <code class="mono">zcli add command</code>, and <code class="mono">zcli dev</code>
-					restructure your project without hand-editing struct fields or meta blocks. The same scaffolder writes an <code class="mono">AGENTS.md</code>
-					for you — a version-matched reference at <code class="mono">zcli guide</code>
-					that keeps AI coding agents from hallucinating stale APIs.</p>
+					<div class="eyebrow">The zcli command</div>
+					<h2 style="font-size:clamp(26px,3.4vw,36px);margin-bottom:14px;">The tool that starts your CLI is itself a zcli app.</h2>
+					<p style="color:var(--muted);font-size:16px;line-height:1.65;margin-bottom:14px;"><code class="mono">zcli init</code> creates an app, <code class="mono">zcli add command</code> adds to it, and <code class="mono">zcli dev</code>
+					rebuilds as you type. New apps include an <code class="mono">AGENTS.md</code>
+					that points coding agents to <code class="mono">zcli guide</code>, a reference that always matches your version.</p>
 					<a class="btn ghost" href="$site.page('ai').link()">Built for coding agents →</a>
 				</div>
 				<div class="term">
@@ -387,13 +391,13 @@ Deploying api to staging<span class="cursor"></span></pre>
 					</div>
 					<div class="term-body">
 						<pre><span class="c-prompt">$</span> <span class="c-cmd">zcli</span> init myapp
-<span class="c-ok">✓</span> Project 'myapp' created successfully!
+Created myapp/
+<span class="c-mut">  …</span>
 
-<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> add command users/create
-<span class="c-ok">  ✔</span> Created src/commands/users/create.zig
+<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> add command users create
+Created src/commands/users/create.zig
 
-<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> dev
-<span class="c-mut">watching src/ — rebuild on change…</span><span class="cursor"></span></pre>
+<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> dev -- users create ada<span class="cursor"></span></pre>
 					</div>
 				</div>
 			</div>
@@ -438,14 +442,14 @@ Deploying api to staging<span class="cursor"></span></pre>
 			</div>
 			<div class="builtwith">
 				<div class="bw">
-					<h4>zcli — the meta-CLI</h4>
-					<p><code class="mono">init</code>, <code class="mono">add</code>, <code class="mono">mv</code>, <code class="mono">rm</code>, <code class="mono">tree</code>, <code class="mono">dev</code>, <code class="mono">guide</code>, and <code class="mono">release</code>
+					<h4>zcli — the command</h4>
+					<p><code class="mono">init</code>, <code class="mono">add</code>, <code class="mono">dev</code>, <code class="mono">guide</code>, and <code class="mono">release</code>
 					are files in its own <code class="mono">commands/</code>
-					directory, running on the framework's own plugins.</p>
+					directory, and it upgrades itself with the same plugin your app can use.</p>
 				</div>
 				<div class="bw">
 					<h4>tasks — showcase app</h4>
-					<p>A fully functional task tracker: 14 commands, nested groups, every prompt type, themed output, config files, and doc generation.</p>
+					<p>A fully functional task tracker: 14 commands, nested groups, every prompt type, themed output, and config files.</p>
 				</div>
 				<div class="bw add">Your project here — open a PR</div>
 			</div>
@@ -457,7 +461,7 @@ Deploying api to staging<span class="cursor"></span></pre>
 		<div class="wrap">
 			<div class="eyebrow" style="display:inline-block;">Ready in two minutes</div>
 			<h2>Stop wiring up arg parsers.</h2>
-			<p>Add zcli to <code class="mono">build.zig.zon</code>, drop a file in <code class="mono">commands/</code>, and run <code class="mono">zig build</code>. That's the whole onboarding.</p>
+			<p>Run <code class="mono">zcli init</code>, put a file in <code class="mono">commands/</code>, and run <code class="mono">zig build</code>.</p>
 			<div class="cta">
 				<a class="btn primary" href="$site.page('install').link()">Install zcli →</a>
 				<a class="btn ghost" href="$site.page('docs').link()">Read the docs</a>
@@ -467,7 +471,7 @@ Deploying api to staging<span class="cursor"></span></pre>
 
 	<script>
 		function copyInstall(btn) {
-			navigator.clipboard.writeText("curl -fsSL zcli.sh/install.sh | sh").then(function () {
+			navigator.clipboard.writeText("curl -fsSL https://zcli.sh/install.sh | sh").then(function () {
 				var old = btn.textContent; btn.textContent = "copied ✓"; btn.style.color = "var(--green)"; btn.style.borderColor = "var(--green)";
 				setTimeout(function () { btn.textContent = old; btn.style.color = ""; btn.style.borderColor = ""; }, 1600);
 			});
@@ -477,10 +481,10 @@ Deploying api to staging<span class="cursor"></span></pre>
 	(function () {
 		var outputs = {
 			deploy: '<span class="c-prompt">$</span> <span class="c-cmd">myapp</span> deploy api <span class="c-flag">--env</span> staging\nDeploying api to staging<span class="cursor"></span>',
-			init: '<span class="c-prompt">$</span> <span class="c-cmd">myapp</span> init\nScaffolding new project…<span class="cursor"></span>',
-			users: '<span class="c-prompt">$</span> <span class="c-cmd">myapp</span> users\n<span class="c-mut">USAGE</span>  myapp users &lt;command&gt;\n  <span class="c-cmd">create</span>   Create a user\n  <span class="c-cmd">list</span>     List users<span class="c-mut"> · no execute() = shows subcommands</span><span class="cursor"></span>',
-			create: '<span class="c-prompt">$</span> <span class="c-cmd">myapp</span> users create alice <span class="c-flag">--admin</span>\nCreated user alice (admin)<span class="cursor"></span>',
-			list: '<span class="c-prompt">$</span> <span class="c-cmd">myapp</span> users list\nalice   admin\nbob     member<span class="cursor"></span>'
+			hello: '<span class="c-prompt">$</span> <span class="c-cmd">myapp</span> hello World\nHello, World.<span class="cursor"></span>',
+			users: '<span class="c-prompt">$</span> <span class="c-cmd">myapp</span> users\nManage users\n\n<span class="c-mut">Usage:</span>\n  myapp users &lt;command&gt;\n\n<span class="c-mut">Commands:</span>\n  <span class="c-cmd">create</span>  Create a user\n  <span class="c-cmd">list</span>    List users<span class="cursor"></span>',
+			create: '<span class="c-prompt">$</span> <span class="c-cmd">myapp</span> users create ada <span class="c-flag">--admin</span>\nCreated ada (admin)<span class="cursor"></span>',
+			list: '<span class="c-prompt">$</span> <span class="c-cmd">myapp</span> users list\nName  Role\nada   admin\nbob   member<span class="cursor"></span>'
 		};
 		var rows = document.querySelectorAll('#fm .fm-row');
 		var out = document.getElementById('fm-out');

@@ -1,7 +1,6 @@
 const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
-const store = @import("store");
+const store = @import("../store.zig");
 const themed = zcli.theme.styled;
 
 pub const meta = .{
@@ -12,55 +11,40 @@ pub const meta = .{
 pub const Args = struct {};
 pub const Options = struct {};
 
-pub fn execute(_: Args, _: Options, context: *Context) !void {
-    const allocator = context.allocator;
-    const writer = context.stdout();
+pub fn execute(_: Args, _: Options, ctx: *zcli.Context) !void {
+    const writer = ctx.stdout();
 
     // Check if already initialized
-    if (std.Io.Dir.cwd().access(context.io, "tasks.json", .{})) |_| {
+    if (std.Io.Dir.cwd().access(ctx.io, "tasks.json", .{})) |_| {
         try writer.writeAll("\r\n  Project already initialized in this directory.\r\n  Run 'tasks list' to see your tasks.\r\n\r\n");
         return;
     } else |_| {}
 
     try writer.writeAll("\r\n  ");
-    try themed("Project Setup").bold().render(writer, &context.theme);
+    try themed("Project Setup").bold().render(writer, &ctx.theme);
     try writer.writeAll("\r\n\r\n");
 
-    const p = context.prompts();
+    const p = ctx.prompts();
 
-    const name = p.text(.{
+    const name = try p.text(.{
         .message = "Project name:",
         .default = "my-project",
-    }) catch |err| switch (err) {
-        error.EndOfStream => return context.fail("init requires an interactive terminal (stdin closed).", .{}),
-        else => return err,
-    };
-    defer allocator.free(name);
+    });
 
-    const description = p.text(.{
+    const description = try p.text(.{
         .message = "Description:",
-    }) catch |err| switch (err) {
-        error.EndOfStream => return context.fail("init requires an interactive terminal (stdin closed).", .{}),
-        else => return err,
-    };
-    defer allocator.free(description);
+    });
 
-    const method_idx = p.select(.{
+    const method_idx = try p.select(.{
         .message = "Methodology:",
         .choices = &.{ "Kanban", "Scrum", "None" },
-    }) catch |err| switch (err) {
-        error.EndOfStream => return context.fail("init requires an interactive terminal (stdin closed).", .{}),
-        else => return err,
-    };
+    });
     _ = method_idx;
 
-    const create_samples = p.confirm(.{
+    const create_samples = try p.confirm(.{
         .message = "Create sample tasks?",
         .default = true,
-    }) catch |err| switch (err) {
-        error.EndOfStream => return context.fail("init requires an interactive terminal (stdin closed).", .{}),
-        else => return err,
-    };
+    });
 
     var data = store.ProjectData{
         .name = name,
@@ -76,9 +60,9 @@ pub fn execute(_: Args, _: Options, context: *Context) !void {
         data.next_id = 4;
     }
 
-    try store.save(allocator, context.io, data);
+    try store.save(ctx, data);
 
     try writer.writeAll("\r\n  ");
-    try themed("✔ Project initialized!").success().render(writer, &context.theme);
+    try themed("✔ Project initialized!").success().render(writer, &ctx.theme);
     try writer.writeAll("\r\n\r\n");
 }

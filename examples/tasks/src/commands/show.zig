@@ -1,46 +1,28 @@
-const std = @import("std");
 const zcli = @import("zcli");
-const Context = @import("command_registry").Context;
-const store = @import("store");
+const store = @import("../store.zig");
 const themed = zcli.theme.styled;
 
 pub const meta = .{
     .description = "Show task details",
     .examples = &.{"show 1"},
-    .args = .{ .id = "Task ID" },
+    .args = .{ .id = .{ .description = "Task ID", .complete = store.completeId } },
 };
 
 pub const Args = struct { id: u32 };
 pub const Options = struct {};
 
-pub fn execute(args: Args, _: Options, context: *Context) !void {
-    const allocator = context.allocator;
-    var parsed = try store.load(allocator, context.io);
-    defer parsed.deinit();
+pub fn execute(args: Args, _: Options, ctx: *zcli.Context) !store.Task {
+    return (try store.require(ctx, try store.load(ctx), args.id)).*;
+}
 
-    const task = store.findById(parsed.value.tasks, args.id) orelse {
-        try context.stderr().print("Error: Task #{d} not found\n", .{args.id});
-        return;
-    };
-
-    const w = context.stdout();
-    const theme = &context.theme;
-    var head_buf: [32]u8 = undefined;
-    const head = try std.fmt.bufPrint(&head_buf, "Task #{d}", .{task.id});
-    try w.writeAll("\n  ");
-    try themed(head).bold().render(w, theme);
-    try w.writeAll("\n\n");
-    try w.print("  Title:    {s}\n", .{task.title});
-    try w.writeAll("  Status:   ");
-    try task.status.themed(task.status.label()).render(w, theme);
+pub fn render(task: store.Task, ctx: *zcli.Context) !void {
+    const w = ctx.stdout();
+    try w.print("\n  Task #{d}\n\n  Title:    {s}\n  Status:   ", .{ task.id, task.title });
+    try task.status.themed(task.status.label()).render(w, &ctx.theme);
     try w.writeAll("\n  Priority: ");
-    try task.priority.themed(task.priority.label()).render(w, theme);
-    try w.writeAll("\n");
-    if (task.points) |pts| {
-        try w.print("  Points:   {d}\n", .{pts});
-    }
-    if (task.description.len > 0) {
-        try w.print("  \n  {s}\n", .{task.description});
-    }
-    try w.writeAll("\n");
+    try task.priority.themed(task.priority.label()).render(w, &ctx.theme);
+    try w.writeByte('\n');
+    if (task.points) |points| try w.print("  Points:   {d}\n", .{points});
+    if (task.description.len > 0) try w.print("\n  {s}\n", .{task.description});
+    try w.writeByte('\n');
 }

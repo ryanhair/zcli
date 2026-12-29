@@ -129,5 +129,5 @@ at-least-one primitive are deliberately deferred until a real command needs them
   `exclusive`, an at-least-one primitive, and directional-vs-symmetric sugar. The
   chosen primitives don't preclude any of them.
 
-The implemented contract is documented in `docs/COMMANDS.md` and
-`docs/DESIGN.md` alongside required-option behavior.
+The implemented contract is documented in `zcli guide input`
+alongside required-option behavior.

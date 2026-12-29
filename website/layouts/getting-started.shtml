@@ -86,10 +86,9 @@
   <div class="gs-head">
     <div class="eyebrow" style="display:inline-block;">Getting started</div>
     <h1>From zero to a working CLI in <span class="amber">three commands</span>.</h1>
-    <p class="lead">Install the <code class="mono" style="color:var(--accent)">zcli</code> binary, scaffold a project with <code class="mono" style="color:var(--accent)">zcli&nbsp;init</code>, then grow it one file at a time with <code class="mono" style="color:var(--accent)">zcli&nbsp;add&nbsp;command</code>. Each step below shows exactly what runs and what lands on disk.</p>
+    <p class="lead">Install <code class="mono" style="color:var(--accent)">zcli</code>, create an app with <code class="mono" style="color:var(--accent)">zcli&nbsp;init</code>, and grow it one file at a time with <code class="mono" style="color:var(--accent)">zcli&nbsp;add&nbsp;command</code>.</p>
     <div class="meta-row">
       <span class="chip">Requires <b>Zig 0.16+</b></span>
-      <span class="chip"><b>3</b> plugins wired in on init</span>
       <span class="chip"><b>MIT</b> licensed</span>
     </div>
   </div>
@@ -98,8 +97,8 @@
 <!-- STICKY STEP RAIL -->
 <div class="steprail" role="navigation" aria-label="Getting started steps">
   <div class="wrap">
-    <a href="#step-install" data-step="step-install"><span class="n">01</span> Install the binary</a>
-    <a href="#step-init" data-step="step-init"><span class="n">02</span> Initialize a project</a>
+    <a href="#step-install" data-step="step-install"><span class="n">01</span> Install zcli</a>
+    <a href="#step-init" data-step="step-init"><span class="n">02</span> Create an app</a>
     <a href="#step-add" data-step="step-add"><span class="n">03</span> Add a command</a>
   </div>
 </div>
@@ -111,8 +110,8 @@
     <div class="step-head">
       <span class="step-n">01</span>
       <div>
-        <h2>Install the zcli binary</h2>
-        <p class="what">One line downloads the latest release for your OS and drops the <b>zcli scaffolding tool</b> into <code>~/.local/bin</code>. This is the meta-CLI you'll use to create projects and generate commands — it is <b>not</b> a dependency your app ships with.</p>
+        <h2>Install zcli</h2>
+        <p class="what">One line downloads the latest release to <code>~/.local/bin</code>. You use this command to create and work on apps. Your app <b>doesn't</b> depend on it.</p>
       </div>
     </div>
 
@@ -124,16 +123,16 @@
             <pre><span class="pr">$</span> curl -fsSL https://zcli.sh/install.sh | sh</pre>
             <button onclick="cp(this,'curl -fsSL https://zcli.sh/install.sh | sh')">copy</button>
           </div>
-          <p class="note">The script detects your platform, pulls the matching binary from the latest GitHub release, verifies the minisign signature and SHA-256 checksum (fail-closed — it aborts rather than install unverified), and marks it executable.</p>
+          <p class="note">The script checks the release's signature and checksum before installing, and stops if either is wrong. For Windows, see the <a href="$site.page('install').link()">install page</a>.</p>
         </div>
 
         <div class="alt">
           <h4>Prefer building from source?</h4>
-          <p>Clone and build with Zig directly — artifacts land in <code class="mono" style="color:var(--accent)">zig-out/bin/</code>.</p>
+          <p>Clone the repository and build with Zig. The result is <code class="mono" style="color:var(--accent)">projects/zcli/zig-out/bin/zcli</code>.</p>
           <div class="cmdbox">
             <pre><span class="pr">$</span> git clone https://github.com/ryanhair/zcli.git
-<span class="pr">$</span> cd zcli && zig build</pre>
-            <button onclick="cp(this,'git clone https://github.com/ryanhair/zcli.git && cd zcli && zig build')">copy</button>
+<span class="pr">$</span> cd zcli/projects/zcli && zig build</pre>
+            <button onclick="cp(this,'git clone https://github.com/ryanhair/zcli.git && cd zcli/projects/zcli && zig build')">copy</button>
           </div>
         </div>
       </div>
@@ -147,28 +146,22 @@
           </div>
           <div class="term-body">
 <pre><span class="c-prompt">$</span> <span class="c-cmd">curl</span> -fsSL <span class="c-mut">…/install.sh</span> | sh
-<span class="c-flag">==></span> Detecting platform… macos / aarch64
-<span class="c-flag">==></span> Fetching latest release… zcli v<span :text="$site.asset('site-data.json').ziggy().get('version')"></span>
-<span class="c-flag">==></span> Downloading binary…
-<span class="c-flag">==></span> Verifying checksum…
-<span class="c-ok">  ✓</span> Installed zcli to ~/.local/bin/zcli
+<span class="c-mut">  …</span>
+<span class="c-flag">==></span> Verifying checksum...
+<span class="c-ok">  ✓</span> Checksum verified
+<span class="c-mut">  …</span>
 
 <span class="c-prompt">$</span> <span class="c-cmd">zcli</span> --version
 zcli <span :text="$site.asset('site-data.json').ziggy().get('version')"></span>
 
-<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> --help
-<span class="c-mut">Build beautiful CLIs with zcli — scaffold</span>
-<span class="c-mut">projects, add commands, and more.</span>
-
-<span class="c-mut">COMMANDS</span>
-  <span class="c-cmd">init</span>   Initialize a new zcli project
-  <span class="c-cmd">add</span>    Add commands and plugins
-  <span class="c-cmd">tree</span>   Show the command tree discovered from src/commands<span class="cursor"></span></pre>
+<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> init <span class="c-flag">--help</span>
+Create a new app
+<span class="c-mut">  …</span><span class="cursor"></span></pre>
           </div>
         </div>
         <div class="callout">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>
-          <p>If <b>zcli</b> isn't found afterward, make sure <code style="color:inherit;background:none;padding:0;">~/.local/bin</code> is on your <b>PATH</b>.</p>
+          <p>If <b>zcli</b> isn't found, open a new terminal or make sure <code style="color:inherit;background:none;padding:0;">~/.local/bin</code> is on your <b>PATH</b>.</p>
         </div>
       </div>
     </div>
@@ -179,18 +172,17 @@ zcli <span :text="$site.asset('site-data.json').ziggy().get('version')"></span>
     <div class="step-head">
       <span class="step-n">02</span>
       <div>
-        <h2>Initialize a new project</h2>
-        <p class="what"><code>zcli init</code> is a short wizard that scaffolds a complete project: a <b>build.zig.zon</b> that pulls in zcli, a <b>build.zig</b> that wires up <code>zcli.generate</code> with your chosen plugins, an entrypoint, a README, and one working example command. It then initializes a git repository with an initial commit, fetches dependencies, and <b>verifies the scaffold with a real <code>zig build</code></b> — so the first command you run is your CLI, not the compiler.</p>
+        <h2>Create an app</h2>
+        <p class="what"><code>zcli init</code> writes a small project with one working command. <b>build.zig</b> is a single call, and there is no <b>main</b> to look after.</p>
       </div>
     </div>
 
     <div>
       <p class="col-label">Run</p>
       <div class="cmdbox">
-        <pre><span class="pr">$</span> zcli init myapp <span class="fl">--description</span> "My awesome CLI"</pre>
-        <button onclick="cp(this,'zcli init myapp --description &quot;My awesome CLI&quot;')">copy</button>
+        <pre><span class="pr">$</span> zcli init myapp</pre>
+        <button onclick="cp(this,'zcli init myapp')">copy</button>
       </div>
-      <p class="note">Pass <code>.</code> instead of a name to initialize in the current directory (it must be empty). Every prompt has a flag (<code>--template</code>, <code>--plugins</code>, <code>--github</code>, …) and <code>--defaults</code> answers them all — see <a href="$site.page('docs/cli').link()">the CLI reference</a> for the full surface.</p>
     </div>
 
     <div class="duo" style="margin-top:26px;">
@@ -199,27 +191,20 @@ zcli <span :text="$site.asset('site-data.json').ziggy().get('version')"></span>
         <div class="term">
           <div class="term-bar">
             <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-            <span class="ttl">myapp — zsh</span>
+            <span class="ttl">zsh</span>
           </div>
           <div class="term-body">
 <pre><span class="c-prompt">$</span> <span class="c-cmd">zcli</span> init myapp
-Creating new zcli project: myapp
-  Creating build.zig.zon…
-  Creating build.zig…
-  Creating src/main.zig…
-  Creating example command (hello)…
-  Creating README.md…
-  Creating AGENTS.md…
-  Initializing git repository…
-  Fetching dependencies…
-<span class="c-ok">✔</span> Build verified
+Created myapp/
+  build.zig
+  build.zig.zon
+  src/commands/hello.zig
+  .gitignore
+  AGENTS.md
 
-<span class="c-ok">✓</span> Project 'myapp' created successfully!
-
-<span class="c-mut">Next steps:</span>
+<span class="c-mut">Next:</span>
   cd myapp
-  ./zig-out/bin/myapp hello World
-  ./zig-out/bin/myapp --help<span class="cursor"></span></pre>
+  zig build run -- hello World<span class="cursor"></span></pre>
           </div>
         </div>
       </div>
@@ -227,41 +212,66 @@ Creating new zcli project: myapp
       <div>
         <p class="col-label">What you get</p>
         <div class="code">
-          <div class="code-head"><span class="fname">myapp/</span><span class="lang">scaffold</span></div>
+          <div class="code-head"><span class="fname">myapp/</span><span class="lang">files</span></div>
           <pre class="tree">myapp/
-├── build.zig.zon     <span class="an"># project + zcli dependency</span>
-├── build.zig         <span class="an"># zcli.generate + builtin plugins</span>
-├── README.md         <span class="an"># build/run/test instructions</span>
-├── AGENTS.md         <span class="an"># points coding agents at zcli guide</span>
-├── .gitignore        <span class="an"># .zig-cache/, zig-out/ — first commit made</span>
+├── build.zig         <span class="an"># one call to zcli.app</span>
+├── build.zig.zon     <span class="an"># the version, and zcli</span>
+├── AGENTS.md         <span class="an"># notes for coding agents</span>
+├── .gitignore
 └── src/
-    ├── main.zig      <span class="an"># generated entrypoint</span>
     └── commands/
         └── hello.zig <span class="arrow">→</span> <span class="cmd">myapp hello</span></pre>
-        </div>
-        <div class="callout">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7l9-4 9 4-9 4-9-4z"/><path d="M4 12l9 4 9-4"/></svg>
-          <p><b>build.zig</b> already registers the <b>help</b>, <b>version</b>, and <b>not-found</b> plugins (the wizard's defaults) — you get <code style="color:inherit;background:none;padding:0;">--help</code> and "did you mean?" for free. Toggle on <b>completions</b> and more in the plugin picker.</p>
         </div>
       </div>
     </div>
 
-    <div style="margin-top:30px;">
-      <p class="col-label">Run the example — it's already built</p>
-      <div class="term">
-        <div class="term-bar">
-          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-          <span class="ttl">myapp — zsh</span>
-        </div>
-        <div class="term-body">
+    <div class="duo" style="margin-top:30px;">
+      <div>
+        <p class="col-label">Run the example</p>
+        <div class="term">
+          <div class="term-bar">
+            <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+            <span class="ttl">myapp — zsh</span>
+          </div>
+          <div class="term-body">
 <pre><span class="c-prompt">$</span> <span class="c-cmd">cd</span> myapp
-<span class="c-prompt">$</span> <span class="c-cmd">./zig-out/bin/myapp</span> hello World
-Hello, World!
-<span class="c-prompt">$</span> <span class="c-cmd">./zig-out/bin/myapp</span> hello Alice <span class="c-flag">--loud</span>
-HELLO, Alice!<span class="cursor"></span></pre>
+<span class="c-prompt">$</span> <span class="c-cmd">zig</span> build run -- hello World
+Hello, World.
+<span class="c-prompt">$</span> <span class="c-cmd">zig</span> build run -- hello Alice <span class="c-flag">--loud</span>
+Hello, Alice!!!<span class="cursor"></span></pre>
+          </div>
         </div>
+        <p class="note">Everything after <code>--</code> goes to your app. The program itself is <code>zig-out/bin/myapp</code>. It already has <code>--help</code>, shell completions, and "did you mean?".</p>
       </div>
-      <p class="note">That output comes from the generated <code>src/commands/hello.zig</code> — a real command with a typed <code>name</code> argument and a <code>--loud</code> flag. Open it to see the shape every command follows.</p>
+      <div>
+        <p class="col-label">The command behind it</p>
+        <div class="code">
+          <div class="code-head"><span class="fname">src/commands/hello.zig</span><span class="lang">zig</span></div>
+<pre><span class="kw">const</span> std = <span class="at">@import</span>(<span class="str">"std"</span>);
+<span class="kw">const</span> zcli = <span class="at">@import</span>(<span class="str">"zcli"</span>);
+
+<span class="kw">pub</span> <span class="kw">const</span> meta = .{
+    .description = <span class="str">"Say hello"</span>,
+    .examples = &amp;.{<span class="str">"hello World --loud"</span>},
+    .args = .{ .name = <span class="str">"Who to greet"</span> },
+    .options = .{ .loud = .{ .short = <span class="str">'l'</span>, .description = <span class="str">"Shout it"</span> } },
+};
+
+<span class="kw">pub</span> <span class="kw">const</span> Args = <span class="kw">struct</span> { name: []<span class="kw">const</span> <span class="fn">u8</span> };
+<span class="kw">pub</span> <span class="kw">const</span> Options = <span class="kw">struct</span> { loud: <span class="fn">bool</span> = <span class="num">false</span> };
+
+<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">execute</span>(args: Args, options: Options, ctx: *zcli.Context) !<span class="kw">void</span> {
+    <span class="kw">try</span> ctx.<span class="fn">stdout</span>().<span class="fn">print</span>(<span class="str">"Hello, {s}{s}\n"</span>, .{ args.name, <span class="kw">if</span> (options.loud) <span class="str">"!!!"</span> <span class="kw">else</span> <span class="str">"."</span> });
+}
+
+<span class="kw">test</span> <span class="str">"greets by name"</span> {
+    <span class="kw">const</span> result = <span class="kw">try</span> zcli.testing.<span class="fn">run</span>(<span class="at">@This</span>(), .{ .argv = &amp;.{<span class="str">"World"</span>} });
+    <span class="kw">defer</span> result.<span class="fn">deinit</span>();
+    <span class="kw">try</span> std.testing.<span class="fn">expectEqualStrings</span>(<span class="str">"Hello, World.\n"</span>, result.stdout);
+}</pre>
+        </div>
+        <p class="note">The struct fields are the command's arguments and options. <code>zig build test</code> runs the test at the end.</p>
+      </div>
     </div>
   </article>
 
@@ -270,135 +280,71 @@ HELLO, Alice!<span class="cursor"></span></pre>
     <div class="step-head">
       <span class="step-n">03</span>
       <div>
-        <h2>Add a new command</h2>
-        <p class="what"><code>zcli add command</code> writes a ready-to-edit command file at the right path under <code>src/commands/</code> — with <b>meta</b>, <b>Args</b>, <b>Options</b>, and an <b>execute()</b> stub already filled in. Nested paths like <code>users/create</code> create the folders for you. Run it from your project root (where <code>build.zig</code> lives). In a terminal it opens a short wizard — add typed arguments and options interactively, review, confirm — seeded from any flags you pass; with piped input it writes the skeleton straight away.</p>
+        <h2>Add a command</h2>
+        <p class="what"><code>zcli add command</code> writes a command file in the right place. The path is the command, so <code>zcli add command users create</code> writes <code>src/commands/users/create.zig</code> and gives you <code>myapp users create</code>.</p>
       </div>
     </div>
 
     <div>
       <p class="col-label">Run</p>
       <div class="cmdbox">
-        <pre><span class="pr">$</span> zcli add command deploy <span class="fl">--description</span> "Deploy your application"</pre>
-        <button onclick="cp(this,'zcli add command deploy --description &quot;Deploy your application&quot;')">copy</button>
+        <pre><span class="pr">$</span> zcli add command deploy <span class="fl">--description</span> "Deploy a service"</pre>
+        <button onclick="cp(this,'zcli add command deploy --description &quot;Deploy a service&quot;')">copy</button>
       </div>
-      <p class="note">Because the path becomes the command, <code>zcli add command users/create</code> produces <code>myapp users create</code> and creates the <code>users/</code> namespace automatically.</p>
     </div>
 
     <div class="duo" style="margin-top:26px;">
       <div>
-        <p class="col-label">What happens</p>
-        <div class="term">
-          <div class="term-bar">
-            <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-            <span class="ttl">myapp — zsh</span>
-          </div>
-          <div class="term-body">
-<pre><span class="c-prompt">$</span> <span class="c-cmd">zcli</span> add command deploy \
-    <span class="c-flag">--description</span> "Deploy your application"
-
-<span class="c-mut">  … wizard: arguments · options · review → Create it …</span>
-
-<span class="c-ok">  ✔</span> Created src/commands/deploy.zig
-
-<span class="c-mut">  Next steps</span>
-    1. Implement execute() in
-       src/commands/deploy.zig
-    2. zig build
-    3. ./zig-out/bin/&lt;app&gt; deploy <span class="c-flag">--help</span><span class="cursor"></span></pre>
-          </div>
-        </div>
-        <div class="callout">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-          <p>Run it <b>outside</b> a project and it stops with <code style="color:inherit;background:none;padding:0;">Not in a zcli project directory</code> — no stray files.</p>
-        </div>
-      </div>
-
-      <div>
-        <p class="col-label">The file it generates</p>
+        <p class="col-label">The file it writes</p>
         <div class="code">
           <div class="code-head"><span class="fname">src/commands/deploy.zig</span><span class="lang">zig</span></div>
-<pre><span class="kw">const</span> std = <span class="at">@import</span>(<span class="str">"std"</span>);
-<span class="kw">const</span> zcli = <span class="at">@import</span>(<span class="str">"zcli"</span>);
-<span class="kw">const</span> Context = <span class="at">@import</span>(<span class="str">"command_registry"</span>).Context;
+<pre><span class="kw">const</span> zcli = <span class="at">@import</span>(<span class="str">"zcli"</span>);
 
-<span class="kw">pub const</span> meta = .{
-    .description = <span class="str">"Deploy your application"</span>,
-    .examples = &.{
-        <span class="str">"deploy"</span>,
-    },
-    <span class="cm">// .aliases = &.{"alias"}, // alternate names this command answers to</span>
-    <span class="cm">// .hidden = true,          // omit from help and tree listings</span>
+<span class="kw">pub</span> <span class="kw">const</span> meta = .{
+    .description = <span class="str">"Deploy a service"</span>,
 };
 
-<span class="kw">pub const</span> Args = <span class="kw">struct</span> {};
-<span class="kw">pub const</span> Options = <span class="kw">struct</span> {};
+<span class="kw">pub</span> <span class="kw">const</span> Args = <span class="kw">struct</span> {};
+<span class="kw">pub</span> <span class="kw">const</span> Options = <span class="kw">struct</span> {};
 
-<span class="kw">pub fn</span> <span class="fn">execute</span>(_: Args, _: Options, context: *Context) !<span class="kw">void</span> {
-    <span class="kw">const</span> stdout = context.<span class="fn">stdout</span>();
-    <span class="kw">try</span> stdout.<span class="fn">print</span>(<span class="str">"TODO: Implement deploy\n"</span>, .{});
-}
-
-<span class="kw">test</span> <span class="str">"deploy"</span> {
-    <span class="cm">// Scaffolded smoke test — replace with real assertions.</span>
-    _ = <span class="at">@This</span>();
+<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">execute</span>(_: Args, _: Options, ctx: *zcli.Context) !<span class="kw">void</span> {
+    <span class="kw">try</span> ctx.<span class="fn">stdout</span>().<span class="fn">writeAll</span>(<span class="str">"Not written yet\n"</span>);
 }</pre>
         </div>
-        <p class="note">Fill in <code>execute()</code>, then <code>zig build</code> — routing regenerates and <code>myapp deploy</code> is live with auto-generated <code>--help</code>.</p>
-      </div>
-    </div>
-
-    <div class="alt" style="margin-top:30px;">
-      <h4>Add args &amp; options to a command</h4>
-      <p>Args and options are their own scaffolders — <code>zcli add arg</code> and <code>zcli add option</code> splice a typed field into an existing command's struct in place, so you don't hand-edit the boilerplate.</p>
-      <div class="cmdbox">
-        <pre><span class="pr">$</span> zcli add arg deploy service <span class="fl">--type</span> []const u8
-<span class="pr">$</span> zcli add option deploy env <span class="fl">--type</span> []const u8 <span class="fl">--short</span> e <span class="fl">--nullable</span></pre>
-        <button onclick="cp(this,'zcli add arg deploy service --type []const u8\nzcli add option deploy env --type []const u8 --short e --nullable')">copy</button>
-      </div>
-    </div>
-  </article>
-
-  <!-- BONUS — TREE -->
-  <article class="step" id="step-tree">
-    <div class="step-head">
-      <span class="step-n" style="background:var(--surface2);color:var(--accent);box-shadow:none;border:1px solid var(--border2);">+</span>
-      <div>
-        <h2>See your whole CLI at a glance</h2>
-        <p class="what"><code>zcli tree</code> reads <code>src/commands/</code> and prints the structure it discovered — <b>no build required</b>. Add <code>--show-options</code> to include each command's arguments and options.</p>
-      </div>
-    </div>
-
-    <div class="duo">
-      <div>
-        <p class="col-label">Run</p>
-        <div class="cmdbox">
-          <pre><span class="pr">$</span> zcli tree</pre>
-          <button onclick="cp(this,'zcli tree')">copy</button>
-        </div>
-        <p class="note">Discovery reuses the same scan the build runs, so the tree always reflects what's actually on disk — folders show as <code>(group)</code> namespaces.</p>
       </div>
       <div>
-        <p class="col-label">What happens</p>
-        <div class="term">
-          <div class="term-bar">
-            <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-            <span class="ttl">myapp — zsh</span>
-          </div>
-          <div class="term-body">
-<pre><span class="c-prompt">$</span> <span class="c-cmd">zcli</span> tree
-<span class="c-cmd">myapp</span>
-<span class="c-mut">├──</span> <span class="c-cmd">deploy</span> <span class="c-mut">[Deploy your application]</span>
-<span class="c-mut">└──</span> <span class="c-cmd">hello</span> <span class="c-mut">[Say hello to someone]</span>
+        <p class="col-label">Fill it in</p>
+        <div class="code">
+          <div class="code-head"><span class="fname">src/commands/deploy.zig</span><span class="lang">zig</span></div>
+<pre><span class="kw">pub</span> <span class="kw">const</span> Args = <span class="kw">struct</span> { service: []<span class="kw">const</span> <span class="fn">u8</span> };
+<span class="kw">pub</span> <span class="kw">const</span> Options = <span class="kw">struct</span> { env: <span class="kw">enum</span> { production, staging, dev } = .production };
 
-<span class="c-prompt">$</span> <span class="c-cmd">zcli</span> tree <span class="c-flag">--show-options</span>
-<span class="c-cmd">myapp</span>
-<span class="c-mut">├──</span> <span class="c-cmd">deploy</span> <span class="c-mut">[Deploy your application]</span>
-<span class="c-mut">└──</span> <span class="c-cmd">hello</span> <span class="c-mut">[Say hello to someone]</span>
-    <span class="c-mut">args:</span>    <span class="c-flag">&lt;name:[]const u8&gt;</span>
-    <span class="c-mut">options:</span> <span class="c-flag">[--loud/-l]</span><span class="cursor"></span></pre>
-          </div>
+<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">execute</span>(args: Args, options: Options, ctx: *zcli.Context) !<span class="kw">void</span> {
+    <span class="kw">try</span> ctx.<span class="fn">stdout</span>().<span class="fn">print</span>(<span class="str">"Deploying {s} to {t}\n"</span>, .{ args.service, options.env });
+}</pre>
         </div>
       </div>
+    </div>
+
+    <div style="margin-top:30px;">
+      <p class="col-label">Try it</p>
+      <div class="term">
+        <div class="term-bar">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          <span class="ttl">myapp — zsh</span>
+        </div>
+        <div class="term-body">
+<pre><span class="c-prompt">$</span> <span class="c-cmd">zig</span> build
+<span class="c-prompt">$</span> <span class="c-cmd">./zig-out/bin/myapp</span> deploy api <span class="c-flag">--env</span> staging
+Deploying api to staging
+<span class="c-prompt">$</span> <span class="c-cmd">./zig-out/bin/myapp</span> deploy api <span class="c-flag">--env</span> stagin
+<span class="c-err">Error:</span> Invalid value 'stagin' for --env: expected one of production, staging, dev
+       Did you mean 'staging'?
+
+Run 'myapp deploy --help' for usage.<span class="cursor"></span></pre>
+        </div>
+      </div>
+      <p class="note">Leave <code>zcli dev -- deploy api</code> running in another terminal, and the command is rebuilt and run each time you save.</p>
     </div>
   </article>
 
@@ -408,8 +354,8 @@ HELLO, Alice!<span class="cursor"></span></pre>
 <section class="endcta">
   <div class="wrap">
     <div class="eyebrow">That's the whole loop</div>
-    <h2>Install · init · add. Ship the rest.</h2>
-    <p>You now have a buildable CLI and a one-liner to grow it. Next: wire up options, add plugins, and generate docs from your command metadata.</p>
+    <h2>Install, init, add.</h2>
+    <p>Next, learn how commands are laid out, what options can do, and which plugins are included.</p>
     <div class="cta">
       <a class="btn primary" href="$site.page('docs').link()">Read the full docs →</a>
       <a class="btn ghost" href="$site.page('docs/plugins').link()">Explore plugins</a>

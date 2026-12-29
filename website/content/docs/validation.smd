@@ -1,6 +1,6 @@
 ---
 .title = "zcli — Validation & constraints",
-.description = "Correct-by-construction values: per-field validate hooks, custom types that parse themselves, mutually-exclusive option sets with meta.exclusive, and directional dependencies with requires.",
+.description = "Rules beyond types: validate functions, custom types that parse themselves, options that require each other, and options that exclude each other.",
 .date = @date("2026-07-12"),
 .author = "Ryan Hair",
 .layout = "guide.shtml",
@@ -8,128 +8,85 @@
 
 # Validation & constraints
 
-Types get values parsed; this page is about the rules *beyond* parsing. zcli gives you four tools, in increasing order of structure: a `validate` hook for a rule on one value, a custom type when producing the value needs logic, `requires` when one option only makes sense with another, and `exclusive` when options are alternatives. All of them run on the finally-resolved value — whatever source it came from (CLI, env, config, or default), no source can slip past the rule.
+Types reject most bad input. For the rest there are four tools. All of them apply to the final value, whether it came from the command line, the environment, a config file, or a default, and all of their complaints are reported together, before `execute` runs.
 
-## Per-field validate hooks
+## Check a value
 
-When a field's *type* already parses the input but the *value* needs a further rule — a port in range, a non-empty name — add a `validate` hook in `meta`, on any option or arg. It is `fn(T) ?[]const u8`: return `null` when the value is fine, or the message to show.
+`validate` receives the parsed value and returns what is wrong with it, or `null`:
 
 ```zig
-pub const Options = struct { port: u16 = 8080 };
-
 pub const meta = .{
-    .options = .{ .port = .{ .validate = validatePort } },
+    .options = .{
+        .replicas = .{ .description = "Copies to run", .validate = checkReplicas },
+    },
 };
 
-fn validatePort(port: u16) ?[]const u8 {
-    return if (port == 0) "must be between 1 and 65535" else null;
+fn checkReplicas(n: u32) ?[]const u8 {
+    return if (n >= 1 and n <= 100) null else "must be between 1 and 100";
 }
 ```
 
-A failure reads like any other bad-value error — the offending value, then your message, then a usage hint — and exits non-zero:
-
-```sh
-$ myapp serve --port 0
-Error: Invalid value '0' for option '--port': must be between 1 and 65535.
-Run 'myapp serve --help' for usage.
+```
+Error: Invalid value '0' for --replicas: must be between 1 and 100
 ```
 
-## Custom types
+An optional field is checked only when it has a value. The function takes the unwrapped type.
 
-When turning the string into your value needs real logic — `"5m30s"` into a duration, `"4GiB"` into a byte count, an email address — give the field a type that builds itself with `pub fn parse`. The command then receives your domain type, **valid by construction**. `parse` returns an error union, so it composes with `try` over smaller parsers; add an optional `hint` (the "Expected …" phrase, also used in `--help`) and `describe` for a message per failure.
+## Parse your own type
+
+When the value needs more than a check, give its type a `parse` function and use the type as a field:
 
 ```zig
-const Duration = struct {
-    secs: u64,
-    pub const hint = "a duration like 5m30s";
+pub const Duration = struct {
+    seconds: u32,
 
-    pub fn parse(s: []const u8) error{ BadFormat, TooLong }!Duration { // …
-    }
+    pub const hint = "30s, 5m, or 1h";
 
-    pub fn describe(err: error{ BadFormat, TooLong }) []const u8 {
-        return switch (err) {
-            error.BadFormat => "use a form like 5m30s",
-            error.TooLong => "must be under an hour",
+    pub fn parse(text: []const u8) !Duration {
+        if (text.len < 2) return error.InvalidDuration;
+        const n = try std.fmt.parseInt(u32, text[0 .. text.len - 1], 10);
+        const unit: u32 = switch (text[text.len - 1]) {
+            's' => 1,
+            'm' => 60,
+            'h' => 3600,
+            else => return error.InvalidDuration,
         };
+        return .{ .seconds = try std.math.mul(u32, n, unit) };
     }
 };
-
-pub const Options = struct { timeout: Duration = .{ .secs = 30 } };
 ```
 
-Every source builds it the same way — the CLI and `.env` parse the string, and a config file does too. An unparseable value from `.env` or config is ignored (the default stays), so a bad source can never inject an invalid value.
+```
+$ myapp deploy api --wait 5x
+Error: Invalid value '5x' for --wait: expected a value like 30s, 5m, or 1h
+```
 
-**Which one?** If the field's native type already parses the input and you only need an extra rule, use `validate`. If producing the value from text needs your own logic — or you want a reusable domain type — make a custom type. Both work on args and options.
+`hint` is optional and completes that sentence. Add a `format` method and defaults of this type are shown in help. The type also works in a list or behind `?`.
 
-## Dependencies: requires
+## Options that need each other
 
-Some options only make sense in the presence of another — a `--output-format` without `--output` is a contradiction. Declare it with `.requires` on the field's `meta` entry, naming the fields it depends on:
+`requires` names the options that must be supplied with this one:
 
 ```zig
-pub const Options = struct {
-    output: ?[]const u8 = null,
-    output_format: ?enum { pretty, compact } = null,
-};
-
-pub const meta = .{
-    .options = .{
-        .output_format = .{ .requires = .{.output} },  // needs --output too
-    },
-};
+.format = .{ .description = "File format", .requires = .{.output} },
 ```
 
-The rule is only enforced when the requiring option is actually supplied — from any source — and each named dependency must be supplied too:
-
-```sh
-$ myapp export --output-format pretty
-Option '--output-format' requires '--output'.
+```
+Error: --format only works together with --output
 ```
 
-Help renders the dependency inline: `--output-format (requires --output)`. A field can require several options (`.requires = .{ .output, .style }`), and the field names are checked at compile time — a typo in `requires`, or a field requiring itself, fails the build.
+## Options that exclude each other
 
-## Mutually-exclusive sets: exclusive
-
-When options are alternatives — `--json`, `--yaml`, `--xml` — declare the set at the top of `meta`. Each set is a list of field names, and **at most one** member of a set may be supplied:
+`meta.exclusive` lists sets in which at most one option may be supplied:
 
 ```zig
-pub const Options = struct {
-    json: bool = false,
-    yaml: bool = false,
-    xml: bool = false,
-};
-
-pub const meta = .{
-    .exclusive = .{
-        .{ .json, .yaml, .xml },
-    },
-};
+.exclusive = .{.{ .quiet, .verbose }},
 ```
 
-```sh
-$ myapp export --json --yaml
-Options '--json' and '--yaml' cannot be used together.
+```
+Error: --quiet and --verbose can't be used together
 ```
 
-Help gets a line per set:
+Both constraints look at what was supplied, so a default never triggers them. Misspelling an option in either one is a compile error.
 
-```
-    Mutually exclusive: --json, --yaml, --xml
-```
-
-`meta.exclusive` takes multiple sets. Membership is compile-checked: naming a field that doesn't exist, listing a member twice, or a set with fewer than two members is a build error. So is putting a *required* option in a set — a required option is always supplied, so "at most one of several" would be unsatisfiable; the compile error tells you to give it a default, make it optional, or drop it from the set.
-
-## What runs when
-
-| Check | When | On failure |
-|---|---|---|
-| `requires`/`exclusive` name real fields, sets well-formed | compile time | build error naming the command and field |
-| `validate` hook returns a message | runtime, after the value resolves | bad-value error with your message |
-| custom type `parse` fails on CLI input | runtime | error with the type's `hint`/`describe` |
-| custom type `parse` fails on env/config input | runtime | value ignored, default stays |
-| exclusive set has ≥2 supplied members | runtime, after all sources | "cannot be used together" |
-| supplied option's dependency missing | runtime, after all sources | "requires '--…'" |
-
-## Next
-
-- [Args & options]($link.page('docs/args-options')) — the type-driven parsing these rules sit on
-- [Error handling]($link.page('docs/errors')) — the diagnostic machinery behind the messages
+If the choices are really values of one thing, an enum option is simpler: `--format text|csv` needs no rule.

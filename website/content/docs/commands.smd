@@ -1,6 +1,6 @@
 ---
 .title = "zcli — Commands & structure",
-.description = "How zcli turns files into commands: file-based discovery, nested groups, index.zig landing pages, single-command CLIs, aliases, hidden commands, and the scaffolder that keeps structure changes mechanical.",
+.description = "How files become commands in zcli: nested groups, index.zig, single-command CLIs, aliases, hidden commands, free --json output, and commands that live outside the app.",
 .date = @date("2026-07-12"),
 .author = "Ryan Hair",
 .layout = "guide.shtml",
@@ -8,107 +8,150 @@
 
 # Commands & structure
 
-Commands are `.zig` files in your commands directory; **the file path becomes the command path**. There is no routing table and no registration call — the build scans the directory, validates every command at compile time, and generates direct dispatch code. Zero runtime reflection.
+A command is a `.zig` file in `src/commands/`, and **the file's path is the command's path**. The build scans the directory and generates the command table, so there is nothing to register and nothing to look up at runtime.
 
-- `init.zig` → `myapp init`
-- `users/create.zig` → `myapp users create`
-- `users/index.zig` → describes the `users` group (no `execute` = shows subcommands)
-- `index.zig` at the top level → the root itself — a CLI with no subcommands at all is a [single-command CLI](#single-command-clis)
+| File | Command |
+|---|---|
+| `src/commands/deploy.zig` | `myapp deploy` |
+| `src/commands/users/create.zig` | `myapp users create` |
+| `src/commands/users/index.zig` | `myapp users` |
+| `src/commands/index.zig` | `myapp` itself |
+| `src/commands/_helper.zig` | none: `_` marks a file that isn't a command |
 
-Groups nest as deep as you need (`gh/add/workflow/release.zig` → `myapp gh add workflow release`). Files starting with `_` are skipped — use them for helpers shared by sibling commands.
+To rename, move, or delete a command, rename, move, or delete its file.
 
 ## Anatomy of a command
 
-Every command has up to four exports. `Args` and `Options` are required whenever `execute` is present (empty is spelled `struct {}`); `meta` carries descriptions and per-field metadata.
-
 ```zig
-const Context = @import("command_registry").Context;
+const zcli = @import("zcli");
 
 pub const meta = .{
-    .description = "Deploy your application",
-    .examples = &.{ "deploy api --env staging" },
+    .description = "Deploy a service",
+    .examples = &.{ "deploy api", "deploy api --env staging --tag v2 --tag canary" },
+    .args = .{ .service = "Service to deploy" },
+    .options = .{
+        .env = .{ .short = 'e', .description = "Target environment", .env = "MYAPP_ENV" },
+        .dry_run = "Show the plan without deploying",
+    },
 };
 
-pub const Args = struct {
-    service: []const u8,
-};
-
+pub const Args = struct { service: []const u8 };
 pub const Options = struct {
-    env: []const u8 = "dev",
+    env: enum { production, staging, dev } = .production,
+    dry_run: bool = false,
 };
 
-pub fn execute(args: Args, options: Options, context: *Context) !void {
-    try context.stdout().print("Deploying {s} to {s}\n", .{ args.service, options.env });
+pub fn execute(args: Args, options: Options, ctx: *zcli.Context) !void {
+    try ctx.stdout().print("Deploying {s} to {t}\n", .{ args.service, options.env });
 }
 ```
 
-The contract is checked at compile time: a command with `execute` but no `Args`, an `Options` that isn't a struct, or a `meta` entry naming a field that doesn't exist all fail the build with an error that names the file and the fix.
+- **`Args` and `Options`** are the command's input. Their field types drive the parser; see [Args & options]($link.page('docs/args-options')). Both are required: write `struct {}` when there are none.
+- **`meta`** describes them for `--help` and adds behavior such as short flags and validation. A plain string is short for `.{ .description = "…" }`.
+- **`execute`** does the work. Everything it can reach hangs off [the context]($link.page('docs/context')).
 
-## Group landing pages
+The contract is checked at compile time, and a mistake names the command it is in:
 
-A directory is a group. Add an `index.zig` to give it a description — and optionally a landing command:
-
-```zig
-// src/commands/users/index.zig — pure group: describes it, lists subcommands
-pub const meta = .{
-    .description = "Manage users",
-};
+```
+error: command 'deploy': meta: unknown key 'descripton' (expected description, examples, aliases, hidden, args, options, exclusive)
 ```
 
-Without an `execute`, running `myapp users` shows the group's help and subcommands. Give `index.zig` an `execute` (plus `Args`/`Options`) and the group itself becomes runnable.
+`meta` accepts exactly those seven keys.
 
-A runnable landing command can even take positionals: when its `Args` declares at least one positional, a word that matches no subcommand routes to the landing command as a value — `myapp users 123` runs `users/index.zig` with `123`. Declaring root positionals trades away "did you mean?" typo suggestions for that group (the framework can no longer tell a typo from a value — real subcommand names always win, and `--` forces a colliding word to be a value); a landing command with no positionals keeps full suggestions.
+## Groups
+
+A directory is a group. Running it lists what is inside:
+
+```
+$ myapp users
+Manage users
+
+Usage:
+  myapp users <command>
+
+Commands:
+  create  Create a user [alias: new]
+  list    List users
+```
+
+The description comes from `users/index.zig`, which can be as small as this:
+
+```zig
+pub const meta = .{ .description = "Manage users" };
+```
+
+Give `index.zig` an `Args`, `Options`, and `execute` as well, and `myapp users` runs instead of listing.
 
 ## [Single-command CLIs]($heading.id('single-command-clis'))
 
-The root of your commands directory is a group like any other — so a top-level `index.zig` with an `execute` and no sibling commands *is* a single-command CLI, the `rg`/`fd`/`jq` shape:
+A tool that does one thing needs one file, `src/commands/index.zig`. Its arguments and options belong to the app itself, as in `mygrep pattern file.txt --count`. You can add subcommands beside it later.
+
+## Return data, get `--json`
+
+A command that returns a value gains a `--json` option. Return the data from `execute`, and print it for people in `render`:
+
+```zig
+const User = struct { name: []const u8, admin: bool };
+
+pub fn execute(args: Args, options: Options, _: *zcli.Context) !User {
+    return .{ .name = args.name, .admin = options.admin };
+}
+
+pub fn render(user: User, ctx: *zcli.Context) !void {
+    try ctx.stdout().print("Created {s}{s}\n", .{ user.name, if (user.admin) " (admin)" else "" });
+}
+```
 
 ```
-src/commands/
-└── index.zig    → myapp <args> [options]
+$ myapp users create ada --admin
+Created ada (admin)
+$ myapp users create ada --admin --json
+{
+  "name": "ada",
+  "admin": true
+}
 ```
 
-The root index is a full command: typed `Args` and `Options`, `meta`, help (usage leads with `myapp [OPTIONS] <ARGS>`), completions, `zcli tree`, and unit-test wiring all work exactly as they do for subcommands. Bare invocation, option-first argv (`myapp --loud World`), and bare positionals (`myapp World`) all route to it by the same longest-match-then-fallback rule described above. Scaffold this shape with `zcli init --template single`.
+Under `--json`, `render` doesn't run and [errors are JSON too]($link.page('docs/errors')), on stderr.
 
 ## Aliases and hidden commands
 
-Two more `meta` fields shape how a command is reached:
-
 ```zig
 pub const meta = .{
-    .description = "Remove a resource",
-    .aliases = &.{ "delete", "del" },  // alternate names for the same command
-    .hidden = true,                    // runs normally, but not listed in help
+    .description = "Create a user",
+    .aliases = &.{"new"}, // `myapp users new` also works
+    .hidden = true, // works, but isn't listed
 };
 ```
 
-Aliases route like the real name; hidden commands are for internal or deprecated entry points you don't want advertised.
+Two siblings that share a name or alias are a compile error.
 
-## Typos get suggestions
+## Sharing code
 
-A mistyped command gets a "did you mean?" computed by edit distance, followed by the available commands — wired up by the `zcli_not_found` plugin, on by default in scaffolded projects:
+Use an ordinary relative import. Files outside `src/commands/` are never commands:
 
-```sh
-$ myapp usrs list
-Error: Unknown command 'usrs'
-Did you mean 'users'?
+```zig
+const Duration = @import("../duration.zig").Duration;
 ```
 
-## Change structure with the scaffolder
+Inside `src/commands/`, start a helper's name with `_`.
 
-The file layout *is* your CLI's structure, so structure changes are file operations — and the meta-CLI does them mechanically, keeping the struct fields, `meta` entries, and argument order in sync:
+## Typos
 
-```sh
-zcli add command users/create   # new command file (wizard or flags)
-zcli add arg users/create name  # splice a positional into Args
-zcli mv users/create people/new # move/rename, tidying empty groups
-zcli rm command people/new      # remove the file
-zcli tree --show-options        # read the current shape, no build needed
+```
+$ myapp dploy api
+Error: Unknown command 'dploy'
+       Did you mean 'deploy'?
+
+Run 'myapp --help' for usage.
 ```
 
-`zcli add`/`rm`/`mv` edit command files via an AST splice engine that preserves your hand-written `execute` body. Full reference: [the zcli CLI]($link.page('docs/cli')).
+This exits with status 3.
 
-## Next
+## Commands from other programs
 
-- [Args & options]($link.page('docs/args-options')) — typed parsing, required options, arrays, env vars
-- [The context]($link.page('docs/context')) — what your `execute` gets to work with
+With `.external_commands = true` in [build.zig]($link.page('docs/build')), `myapp foo` runs a program called `myapp-foo` from `PATH` when the app has no `foo` of its own, as git does. It receives the remaining arguments and its exit status becomes yours. Relative `PATH` entries are skipped, so the current directory can't supply a command.
+
+## See the whole tree
+
+`myapp --schema` prints every visible command with its arguments and options as JSON, for scripts, documentation generators, and coding agents.

@@ -2,6 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const zcli = @import("zcli");
 const nightwatch = @import("nightwatch");
+const project = @import("../project.zig");
 
 const themed = zcli.theme.styled;
 const ThemeContext = zcli.theme.ThemeContext;
@@ -30,7 +31,7 @@ pub const meta = .{
 
 pub const Args = struct {
     /// Everything after `--`: a command to run on each successful build.
-    command: [][]const u8 = &.{},
+    command: []const []const u8 = &.{},
 };
 
 pub const Options = struct {};
@@ -39,28 +40,16 @@ pub const Options = struct {};
 /// writes into a single rebuild.
 const debounce_ms = 80;
 
-// Convention: this command takes `context: anytype` (not `*Context`) so tests
-// can pass a lightweight stub instead of a full app registry; commands that
-// don't need that testability use `*Context` for the compile-time contract.
-pub fn execute(args: Args, options: Options, context: anytype) !void {
+pub fn execute(args: Args, options: Options, ctx: *zcli.Context) !void {
     _ = options;
 
-    const io = context.io;
-    const gpa = context.allocator;
+    const app_name = try project.appName(ctx);
+    const io = ctx.io;
+    const gpa = ctx.allocator;
     // Status/framing goes to stderr so it never competes with a redirected
     // stdout (e.g. `zcli dev > log`) or the build child's inherited stdout.
-    const status = context.stderr();
-    const theme = &context.theme;
-
-    // Confirm we're in a project before arming the watcher.
-    var probe = std.Io.Dir.cwd().openDir(io, "src", .{}) catch |err| switch (err) {
-        error.FileNotFound => {
-            try status.writeAll("No 'src' directory found. Run this from a zcli project root.\n");
-            context.exit(1);
-        },
-        else => return err,
-    };
-    probe.close(io);
+    const status = ctx.stderr();
+    const theme = &ctx.theme;
 
     // nightwatch needs an absolute path on Zig 0.16: its relative-path branch
     // calls std.Io.Dir.cwd().realPath, which is broken on 0.16.0. currentPath works.
@@ -74,7 +63,7 @@ pub fn execute(args: Args, options: Options, context: anytype) !void {
 
     // Watch src/ (the command tree) plus — where the platform allows it, see
     // watch_build_files — the build description itself: editing build.zig or
-    // build.zig.zon (e.g. adding a shared module or dependency) needs a
+    // build.zig.zon (e.g. adding a dependency) needs a
     // rebuild just as much as editing a command file does.
     var watched = std.ArrayList([]const u8).empty;
     defer {
@@ -112,14 +101,14 @@ pub fn execute(args: Args, options: Options, context: anytype) !void {
     defer reaper.disarm();
 
     // Build once up front, then rebuild on every change.
-    runCycle(io, &cycle_arena, status, theme, context.app_name, args.command, &app_child);
+    runCycle(io, &cycle_arena, status, theme, app_name, args.command, &app_child);
     while (true) {
         state.waitDirty();
         nap(io, debounce_ms); // let the burst settle
         state.clear(); // coalesce events that arrived during the settle window
         try paint(status, theme, "\n• change detected", .dim);
         try status.writeByte('\n');
-        runCycle(io, &cycle_arena, status, theme, context.app_name, args.command, &app_child);
+        runCycle(io, &cycle_arena, status, theme, app_name, args.command, &app_child);
     }
 }
 
@@ -190,18 +179,22 @@ const WatchState = struct {
     }
 };
 
+/// The build writes src/commands.gen.zig, which must not start another build.
+fn isGenerated(path: []const u8) bool {
+    return std.mem.endsWith(u8, path, ".gen.zig");
+}
+
 fn onChange(h: *nightwatch.Default.Handler, path: []const u8, event: nightwatch.EventType, obj: nightwatch.ObjectType) error{HandlerFailed}!void {
-    _ = path;
     _ = event;
     _ = obj;
+    if (isGenerated(path)) return;
     const self: *WatchState = @fieldParentPtr("handler", h);
     self.mark();
 }
 
 fn onRename(h: *nightwatch.Default.Handler, src: []const u8, dst: []const u8, obj: nightwatch.ObjectType) error{HandlerFailed}!void {
-    _ = src;
-    _ = dst;
     _ = obj;
+    if (isGenerated(src) or isGenerated(dst)) return;
     const self: *WatchState = @fieldParentPtr("handler", h);
     self.mark();
 }
@@ -321,7 +314,7 @@ fn startApp(
 /// Picks the executable in zig-out/bin to run. A scaffolded project produces
 /// exactly one, so the common case is unambiguous; if a project's build
 /// produces several (multiple `b.addExecutable` calls), prefer the one whose
-/// name matches the app (`app_name`, e.g. from `.app_name` in `generate()`),
+/// name matches the app,
 /// falling back to the first entry (sorted for determinism) with a warning so
 /// the choice is visible rather than silent.
 fn findBinary(
@@ -349,7 +342,7 @@ fn findBinary(
     if (names.items.len > 1) {
         try paint(status, theme, "  (multiple executables in zig-out/bin; running ", .dim);
         try status.writeAll(names.items[0]);
-        try status.writeAll(" — pass a distinct app_name or clean zig-out/bin to disambiguate)\n");
+        try status.writeAll(" — none is named after the app)\n");
         try status.flush();
     }
     return try std.fmt.allocPrint(arena, "zig-out{c}bin{c}{s}", .{ std.fs.path.sep, std.fs.path.sep, names.items[0] });

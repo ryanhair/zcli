@@ -1,6 +1,6 @@
 ---
 .title = "zcli — The context",
-.description = "The Context every command receives: a per-command arena allocator, buffered I/O, the environment, typed plugin data, and pre-wired builders for prompts, progress, markdown, and the UI engine.",
+.description = "What a zcli command can reach: memory, input and output, the environment, tables, Markdown, prompts, progress, paths, programs, and plugins.",
 .date = @date("2026-07-12"),
 .author = "Ryan Hair",
 .layout = "guide.shtml",
@@ -8,88 +8,79 @@
 
 # The context
 
-Every command's `execute` takes a concrete `context: *Context`, imported from the generated registry. It's your handle to I/O, memory, the environment, the active theme, and plugin data — a real type, not `anytype`, so the compiler checks your usage and your editor autocompletes it.
+`execute` receives a `*zcli.Context`. It is one ordinary type, the same in every app, and it is how a command reaches everything outside itself.
+
+| Member | What it is |
+|---|---|
+| `ctx.allocator` | memory that lives until the command ends |
+| `ctx.io`, `ctx.environ` | Zig's I/O interface and the environment variables |
+| `ctx.stdout()`, `ctx.stderr()`, `ctx.stdin()` | buffered streams |
+| `ctx.fail(…)` | [stop with a message]($link.page('docs/errors')) |
+| `ctx.table()`, `ctx.markdown()` | formatted output |
+| `ctx.prompts()` | [questions]($link.page('docs/prompts')) |
+| `ctx.progress()` | [spinners and bars]($link.page('docs/progress')) |
+| `ctx.liveUi(.{})`, `ctx.fullScreenUi(.{})` | [live and full-screen interfaces]($link.page('docs/ui')) |
+| `ctx.paths()` | [where files belong]($link.page('docs/paths')) |
+| `ctx.process()` | [running other programs]($link.page('docs/subprocess')) |
+| `ctx.plugin(T)` | [a plugin's state]($link.page('docs/plugins')) |
+| `ctx.theme` | [the active theme]($link.page('docs/theming')) |
+| `ctx.app`, `ctx.command`, `ctx.json` | the app's name and version, the running command, and whether `--json` was given |
+
+## Memory
+
+`ctx.allocator` is an arena. Allocate from it and never free:
 
 ```zig
-const Context = @import("command_registry").Context;
-
-pub fn execute(args: Args, options: Options, context: *Context) !void {
-    const allocator = context.allocator;     // arena, freed after this command
-    const out = context.stdout();
-    if (args.name.len == 0) return context.fail("name is required", .{});
-    try out.print("{s}\n", .{args.name});
-}
+const url = try std.fmt.allocPrint(ctx.allocator, "https://example.com/{s}", .{args.name});
 ```
 
-## Memory: the arena
+Everything goes at once when the command ends. Files, sockets, and HTTP clients still need closing. A command that loops for a long time should create its own arena and reset it on each turn.
 
-`context.allocator` is an **arena scoped to the command**: its allocations stay valid through invocation completion, failure rendering, and plugin teardown, then are reclaimed together. An owned invocation result retains its copied failure details until `deinit()`. The idiom is *never call free* — no ownership tracking, no leaks, no double-frees in command code. (Non-memory resources — files, processes — still want their `defer close`.)
+## Output
 
-This is a deliberate design choice (ADR-0001), and it's a large part of why [AI-written commands]($link.page('ai')) are safe by construction: an agent can't leak what the arena reclaims.
+Results go to stdout, and everything else goes to stderr:
 
-## I/O
+```zig
+try ctx.stdout().print("{s}\n", .{url});
+try ctx.stderr().print("looking up {s}\n", .{args.name});
+```
 
-- `context.io` — the `std.Io` for anything that needs it (spawning processes, timers, the HTTP client)
-- `context.stdout()` / `context.stderr()` — buffered writers; the framework flushes them on normal exit
-- `context.stdin()` — buffered reader
+Both are flushed when the command ends. If stdout can't be written, the app exits with status 1; if the reader went away, as in `myapp list | head`, it stops quietly.
 
-## Failing well
+Prefer [returning the data]($link.page('docs/commands')) from a command whose output a script might want.
 
-`return context.fail("no note: {s}", .{name})` records an explanation and returns
-`error.CommandFailed`. During finalization, the invocation selects the status
-(default `1`) and renderer. The default renderer prints the explanation without
-a Zig trace; an application renderer can use JSON or another format.
+### Color
 
-Use `return context.failWith(error.NotFound, "no note: {s}", .{name})` to keep a
-domain error available for application status rules. An ordinary Zig error may
-also be mapped or described by policy. Unexpected errors propagate to `main`
-with their available trace only when unreported and without a message or identity.
-See [Error handling]($link.page('docs/errors')) for the full contract.
+```zig
+try zcli.theme.styled("done").success().render(ctx.stdout(), &ctx.theme);
+```
 
-`context.exit(code)` flushes buffered output and exits immediately, bypassing
-normal cleanup. Prefer returning a failure and configuring application policy.
+Color turns itself off when output is redirected or `NO_COLOR` is set. See [Theming]($link.page('docs/theming')).
+
+### Tables
+
+```zig
+try ctx.table().print(&.{
+    .{ .header = "ID", .alignment = .right },
+    .{ .header = "Title", .shrink_priority = 1, .overflow = .wrap },
+}, &rows);
+```
+
+Each row is a list of strings. At a terminal the table fits the window; redirected, every cell is printed in full.
+
+### Markdown
+
+```zig
+var md = ctx.markdown();
+try md.write("**Done.** See `myapp deploy --help`.\n", .{});
+```
 
 ## The environment
 
-`context.environ` is the process environment as a map — no ambient `getenv` reaching around your back. Option fields can bind env vars declaratively with [`meta.options.<field>.env`]($link.page('docs/args-options')); `environ` is for everything else:
-
 ```zig
-const home = context.environ.get("HOME") orelse ".";
+const home = ctx.environ.get("HOME");
 ```
 
-For the specific question of *where this app's files belong on this platform*, don't read `HOME` yourself — `context.paths()` resolves config, cache, and data directories from that same `environ`, and errors rather than guessing when the environment names no home. See [Application paths]($link.page('docs/paths')).
+For a setting, prefer [`.env` on an option]($link.page('docs/args-options')). It is parsed, checked, and shown in `--help`.
 
-## App and command metadata
-
-- `context.app_name`, `context.app_version` — version read from `build.zig.zon` at build time
-- `context.command_config.<plugin_id>` — typed settings for the routed command, resolved from plugin `CommandConfig` defaults and `meta.plugins` overrides
-- `context.command_path` — the resolved path of the running command (e.g. `{"users", "create"}`)
-- `context.getAvailableCommandInfo()`, `context.getGlobalOptions()` — the registry's command and global-option metadata, useful for meta-commands and error hooks
-
-## Pre-wired builders
-
-The context hands you each terminal package already wired to the command's streams, allocator, theme, and detected capabilities:
-
-| Builder | Returns | Guide |
-|---|---|---|
-| `context.prompts()` | seven primary prompt types, searchable choices, and the immediate `edit` operation | [Prompts]($link.page('docs/prompts')) |
-| `context.table()` | a static table printer with terminal width handling and complete redirected output | [Static tables]($link.page('docs/ui').unsafeRef('static-tables')) |
-| `context.progress()` | spinners, progress bars, multi-bars | [Progress]($link.page('docs/progress')) |
-| `context.ui(.{})` | a hybrid CLI/TUI `App` (static + live region) | [The CLI/TUI hybrid]($link.page('docs/ui')) |
-| `context.uiFullScreen(.{})` | a full-screen `App` (alt-screen, event loop) | [Full-screen mode]($link.page('docs/ui')) |
-| `context.markdown()` | a markdown-to-ANSI formatter on your palette | — |
-| `context.paths()` | platform-standard config, cache, and data directories | [Application paths]($link.page('docs/paths')) |
-
-`context.theme` carries the app's [theme]($link.page('docs/theming')) plus the terminal capabilities detected once per run — every builder above consumes it, so `NO_COLOR`, piped output, and 16-color terminals are handled uniformly.
-
-## Plugin data
-
-Anything a plugin stores in its `ContextData` is namespaced under `context.plugins.<plugin_id>` and fully typed. Say you wrote a `timing` plugin that tracks a `--time` flag:
-
-```zig
-if (context.plugins.timing.started_ns != 0) {
-    // the --time flag was set; your timing plugin is tracking this run
-}
-```
-
-The [secrets plugin]($link.page('docs/secrets')) is the same shape: `try context.plugins.zcli_secrets.get("token")`. See [Plugins]($link.page('docs/plugins')) for the full model.
+Read variables through the context, not the process. That is what lets a [test]($link.page('docs/testing')) supply its own.

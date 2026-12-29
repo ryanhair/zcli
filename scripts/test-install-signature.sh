@@ -32,7 +32,7 @@
 #
 # The matching PowerShell surface lives in scripts/test-install-signature.ps1.
 # Semantics all four copies must share (the fourth is verifyTrustedComment in
-# packages/core/src/plugins/zcli_github_upgrade/minisign.zig, covered by the Zig
+# plugins/upgrade/minisign.zig, covered by the Zig
 # unit tests): a signature is accepted only when its authenticated trusted
 # comment names the exact release tag as a whole whitespace-delimited token.
 #

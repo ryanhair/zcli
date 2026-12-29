@@ -1,5 +1,7 @@
 # Typed plugin settings on commands
 
+> Replaced by [ADR-0041](0041-one-module-and-a-command-table.md).
+
 Status: accepted
 
 A plugin sometimes needs a command-specific declaration before it runs, such

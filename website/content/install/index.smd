@@ -1,6 +1,6 @@
 ---
 .title = "zcli — Install",
-.description = "Install zcli with the install script, or add it as a Zig package dependency in build.zig.zon.",
+.description = "Install the zcli command on macOS, Linux, or Windows, build it from source, or add zcli to an existing Zig project.",
 .date = @date("2026-07-05"),
 .author = "Ryan Hair",
 .layout = "install.shtml",

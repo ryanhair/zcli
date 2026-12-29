@@ -97,9 +97,9 @@ indicator follows an app theme and the detected capabilities (including
 `NO_COLOR` and true color):
 
 ```zig
-// In a zcli command — context.progress() pre-wires the app theme, io,
+// In a zcli command — ctx.progress() pre-wires the app theme, io,
 // allocator, and stdout:
-var spinner = try context.progress().spinner(.{});
+var spinner = try ctx.progress().spinner(.{});
 ```
 
 Standalone, the bundle's `theme` field defaults to `ThemeContext.fallback` —
